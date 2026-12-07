@@ -28,6 +28,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -54,6 +55,7 @@ import com.example.panitiahub.ui.theme.TextSecondary
 fun OnboardingScreen(
     onContinueClick: () -> Unit,
     onLoginClick: () -> Unit,
+    onGuestClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     var currentPage by remember { mutableIntStateOf(0) }
@@ -203,13 +205,9 @@ fun OnboardingScreen(
 
                 Spacer(modifier = Modifier.height(12.dp))
 
-                Text(
-                    text = "Mulai koordinasi acara tanpa ribet.",
-                    fontSize = 13.sp,
-                    color = TextSecondary,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.fillMaxWidth()
-                )
+                TextButton(onClick = onGuestClick, modifier = Modifier.fillMaxWidth()) {
+                    Text("Lanjut tanpa login")
+                }
             }
         }
     }
@@ -221,7 +219,8 @@ fun OnboardingScreenPreview() {
     PanitiaHubTheme {
         OnboardingScreen(
             onContinueClick = {},
-            onLoginClick = {}
+            onLoginClick = {},
+            onGuestClick = {}
         )
     }
 }

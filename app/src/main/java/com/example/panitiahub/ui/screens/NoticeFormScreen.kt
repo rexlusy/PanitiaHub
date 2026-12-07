@@ -1,5 +1,6 @@
 package com.example.panitiahub.ui.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -29,9 +30,11 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -39,30 +42,48 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.withResumed
 import com.example.panitiahub.data.NoticeItem
+import com.example.panitiahub.data.NoticeDraft
+import com.example.panitiahub.data.noticePriorities
 import com.example.panitiahub.ui.theme.AppBackground
 import com.example.panitiahub.ui.theme.BorderGray
 import com.example.panitiahub.ui.theme.PanitiaHubTheme
 import com.example.panitiahub.ui.theme.PrimaryBlue
 import com.example.panitiahub.ui.theme.TextPrimary
 import com.example.panitiahub.ui.theme.TextSecondary
+import com.example.panitiahub.ui.theme.TextDestructive
+import java.util.UUID
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun NoticeFormScreen(
     onBackClick: () -> Unit,
-    onSubmit: (NoticeItem) -> Unit,
+    onSubmit: (NoticeDraft) -> Unit,
+    initialItem: NoticeItem? = null,
+    isSaving: Boolean = false,
+    errorMessage: String? = null,
+    publishedId: String? = null,
+    onPublished: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
-    var title by remember { mutableStateOf("") }
-    var content by remember { mutableStateOf("") }
-    var senderName by remember { mutableStateOf("") }
-    var senderRole by remember { mutableStateOf("") }
-    var selectedPriority by remember { mutableStateOf("Mendesak") }
+    val draftId = rememberSaveable(initialItem?.id) { UUID.randomUUID().toString() }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(draftId, publishedId, lifecycle) {
+        if (publishedId == draftId) {
+            lifecycle.withResumed { onPublished(draftId) }
+        }
+    }
+    var title by rememberSaveable(draftId) { mutableStateOf(initialItem?.title.orEmpty()) }
+    var content by rememberSaveable(draftId) { mutableStateOf(initialItem?.content.orEmpty()) }
+    var selectedPriority by rememberSaveable(draftId) { mutableStateOf(initialItem?.priority ?: "Normal") }
+    var senderName by rememberSaveable(draftId) { mutableStateOf(initialItem?.senderName.orEmpty()) }
+    var senderRole by rememberSaveable(draftId) { mutableStateOf(initialItem?.senderRole.orEmpty()) }
 
     var isPriorityDropdownExpanded by remember { mutableStateOf(false) }
 
-    val priorityOptions = listOf("Mendesak", "Penting", "Informasi")
+    BackHandler(enabled = isSaving) {}
 
     val textFieldShape = RoundedCornerShape(14.dp)
     val customTextFieldColors = OutlinedTextFieldDefaults.colors(
@@ -81,14 +102,14 @@ fun NoticeFormScreen(
             TopAppBar(
                 title = {
                     Text(
-                        text = "Buat Siaran Pengumuman",
+                        text = if (initialItem == null) "Buat Siaran Pengumuman" else "Ubah Pengumuman",
                         fontSize = 18.sp,
                         fontWeight = FontWeight.Bold,
                         color = TextPrimary
                     )
                 },
                 navigationIcon = {
-                    IconButton(onClick = onBackClick) {
+                    IconButton(onClick = onBackClick, enabled = !isSaving) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
                             contentDescription = "Kembali",
@@ -102,29 +123,19 @@ fun NoticeFormScreen(
             )
         },
         bottomBar = {
-            Box(
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(AppBackground)
                     .padding(horizontal = 20.dp, vertical = 16.dp)
             ) {
+                if (errorMessage != null) {
+                    Text(errorMessage, color = TextDestructive, modifier = Modifier.padding(bottom = 8.dp))
+                }
                 Button(
-                    onClick = {
-                        val titleToUse = title.ifEmpty { "Gladi Bersih Dimulai Pukul 16.30 WIB" }
-                        val contentToUse = content.ifEmpty { "Seluruh koordinator divisi wajib berkumpul di panggung utama tepat waktu membawa HT masing-masing." }
-                        val senderToUse = senderName.ifEmpty { "Ketua Panitia" }
-                        val roleToUse = senderRole.ifEmpty { "Bagas Pratama" }
-
-                        val newNotice = NoticeItem(
-                            title = titleToUse,
-                            content = contentToUse,
-                            senderName = senderToUse,
-                            senderRole = roleToUse,
-                            timeAgo = "Baru saja",
-                            priority = selectedPriority
-                        )
-                        onSubmit(newNotice)
-                    },
+                    enabled = !isSaving && publishedId != draftId && title.isNotBlank() && content.isNotBlank() &&
+                        senderName.isNotBlank() && senderRole.isNotBlank(),
+                    onClick = { onSubmit(NoticeDraft(draftId, title, content, selectedPriority, senderName, senderRole)) },
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(52.dp),
@@ -135,7 +146,7 @@ fun NoticeFormScreen(
                     )
                 ) {
                     Text(
-                        text = "Siarkan Pengumuman",
+                        text = if (isSaving) "Menyimpan…" else if (initialItem == null) "Terbitkan" else "Simpan Perubahan",
                         fontSize = 15.sp,
                         fontWeight = FontWeight.Bold
                     )
@@ -152,21 +163,27 @@ fun NoticeFormScreen(
         ) {
             Spacer(modifier = Modifier.height(8.dp))
 
-            Text(
-                text = "Siarkan ke seluruh panitia",
-                fontSize = 20.sp,
-                fontWeight = FontWeight.Bold,
-                color = TextPrimary
+            OutlinedTextField(
+                value = senderName,
+                onValueChange = { senderName = it },
+                label = { Text("Nama pengirim") },
+                enabled = !isSaving,
+                singleLine = true,
+                shape = textFieldShape,
+                colors = customTextFieldColors,
+                modifier = Modifier.fillMaxWidth()
             )
-
-            Spacer(modifier = Modifier.height(4.dp))
-
-            Text(
-                text = "Pengumuman akan langsung tampil di papan siaran hari-H.",
-                fontSize = 14.sp,
-                color = TextSecondary
+            Spacer(modifier = Modifier.height(12.dp))
+            OutlinedTextField(
+                value = senderRole,
+                onValueChange = { senderRole = it },
+                label = { Text("Jabatan atau divisi pengirim") },
+                enabled = !isSaving,
+                singleLine = true,
+                shape = textFieldShape,
+                colors = customTextFieldColors,
+                modifier = Modifier.fillMaxWidth()
             )
-
             Spacer(modifier = Modifier.height(20.dp))
 
             // Judul Siaran
@@ -175,6 +192,7 @@ fun NoticeFormScreen(
             OutlinedTextField(
                 value = title,
                 onValueChange = { title = it },
+                enabled = !isSaving,
                 placeholder = { Text("Contoh: Gladi Bersih Dimulai Pukul 16.30 WIB", fontSize = 14.sp, color = TextSecondary) },
                 modifier = Modifier.fillMaxWidth(),
                 shape = textFieldShape,
@@ -191,18 +209,19 @@ fun NoticeFormScreen(
                 OutlinedTextField(
                     value = selectedPriority,
                     onValueChange = {},
+                    enabled = !isSaving,
                     readOnly = true,
                     trailingIcon = {
                         Icon(
                             imageVector = Icons.Outlined.KeyboardArrowDown,
                             contentDescription = "Pilih Urgensi",
                             tint = TextSecondary,
-                            modifier = Modifier.clickable { isPriorityDropdownExpanded = true }
+                            modifier = Modifier.clickable(enabled = !isSaving) { isPriorityDropdownExpanded = true }
                         )
                     },
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clickable { isPriorityDropdownExpanded = true },
+                        .clickable(enabled = !isSaving) { isPriorityDropdownExpanded = true },
                     shape = textFieldShape,
                     colors = customTextFieldColors,
                     singleLine = true
@@ -213,7 +232,7 @@ fun NoticeFormScreen(
                     onDismissRequest = { isPriorityDropdownExpanded = false },
                     modifier = Modifier.fillMaxWidth(0.9f)
                 ) {
-                    priorityOptions.forEach { priority ->
+                    noticePriorities.forEach { priority ->
                         DropdownMenuItem(
                             text = { Text(text = priority, fontSize = 14.sp) },
                             onClick = {
@@ -227,27 +246,13 @@ fun NoticeFormScreen(
 
             Spacer(modifier = Modifier.height(16.dp))
 
-            // Nama Pengirim & Jabatan
-            Text(text = "Nama Pengirim / Jabatan", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = TextPrimary)
-            Spacer(modifier = Modifier.height(6.dp))
-            OutlinedTextField(
-                value = senderName,
-                onValueChange = { senderName = it },
-                placeholder = { Text("Contoh: Ketua Panitia / Sie Keamanan", fontSize = 14.sp, color = TextSecondary) },
-                modifier = Modifier.fillMaxWidth(),
-                shape = textFieldShape,
-                colors = customTextFieldColors,
-                singleLine = true
-            )
-
-            Spacer(modifier = Modifier.height(16.dp))
-
             // Isi Siaran / Instruksi
             Text(text = "Isi Siaran / Instruksi Lengkap", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = TextPrimary)
             Spacer(modifier = Modifier.height(6.dp))
             OutlinedTextField(
                 value = content,
                 onValueChange = { content = it },
+                enabled = !isSaving,
                 placeholder = { Text("Tuliskan instruksi atau pengumuman secara detail...", fontSize = 14.sp, color = TextSecondary) },
                 modifier = Modifier.fillMaxWidth(),
                 shape = textFieldShape,

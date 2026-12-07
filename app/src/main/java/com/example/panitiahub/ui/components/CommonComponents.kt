@@ -240,7 +240,8 @@ fun LogisticsItemCard(
     item: LogisticsItem,
     onCardClick: () -> Unit,
     onReturnClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    returnEnabled: Boolean = true
 ) {
     Card(
         modifier = modifier
@@ -316,6 +317,7 @@ fun LogisticsItemCard(
                 if (!item.isReturned) {
                     OutlinedButton(
                         onClick = onReturnClick,
+                        enabled = returnEnabled,
                         shape = RoundedCornerShape(20.dp),
                         border = androidx.compose.foundation.BorderStroke(1.5.dp, PrimaryBlue),
                         contentPadding = androidx.compose.foundation.layout.PaddingValues(

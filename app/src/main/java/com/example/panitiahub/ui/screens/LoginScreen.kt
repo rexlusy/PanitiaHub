@@ -1,5 +1,12 @@
 package com.example.panitiahub.ui.screens
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
+import com.example.panitiahub.data.featureError
+import com.example.panitiahub.data.signInPanitia
+import com.example.panitiahub.ui.theme.TextDestructive
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -55,8 +62,13 @@ fun LoginScreen(
     onRegisterClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    var email by remember { mutableStateOf("dimas@panitiahub.id") }
-    var password by remember { mutableStateOf("12345678") }
+    var email by remember { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
+
+    val scope = rememberCoroutineScope()
+    var busy by remember { mutableStateOf(false) }
+    var errorMessage by remember { mutableStateOf<String?>(null) }
+    BackHandler(enabled = busy) {}
 
     val textFieldShape = RoundedCornerShape(14.dp)
     val customTextFieldColors = OutlinedTextFieldDefaults.colors(
@@ -82,7 +94,7 @@ fun LoginScreen(
                     )
                 },
                 navigationIcon = {
-                    IconButton(onClick = onBackClick) {
+                    IconButton(onClick = onBackClick, enabled = !busy) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
                             contentDescription = "Kembali",
@@ -103,7 +115,25 @@ fun LoginScreen(
                     .padding(horizontal = 20.dp, vertical = 16.dp)
             ) {
                 Button(
-                    onClick = onLoginSuccess,
+                    enabled = !busy && email.isNotBlank() && password.isNotEmpty(),
+                    onClick = {
+                        if (!busy) {
+                            busy = true
+                            errorMessage = null
+                            scope.launch {
+                                try {
+                                    signInPanitia(email, password)
+                                    onLoginSuccess()
+                                } catch (e: CancellationException) {
+                                    throw e
+                                } catch (e: Exception) {
+                                    errorMessage = featureError(e)
+                                } finally {
+                                    busy = false
+                                }
+                            }
+                        }
+                    },
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(52.dp),
@@ -114,7 +144,7 @@ fun LoginScreen(
                     )
                 ) {
                     Text(
-                        text = "Masuk ke PanitiaHub",
+                        text = if (busy) "Sedang masuk…" else "Masuk ke PanitiaHub",
                         fontSize = 15.sp,
                         fontWeight = FontWeight.Bold
                     )
@@ -148,11 +178,18 @@ fun LoginScreen(
 
             Spacer(modifier = Modifier.height(24.dp))
 
-            // Email / NIM / No HP
-            Text(text = "Email / NIM / No. HP", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = TextPrimary)
+            errorMessage?.let {
+                Text(text = it, color = TextDestructive)
+                Spacer(modifier = Modifier.height(12.dp))
+            }
+
+            // Email
+            Text(text = "Email", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = TextPrimary)
             Spacer(modifier = Modifier.height(6.dp))
             OutlinedTextField(
                 value = email,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+                enabled = !busy,
                 onValueChange = { email = it },
                 placeholder = { Text("nama@panitiahub.id", fontSize = 14.sp, color = TextSecondary) },
                 modifier = Modifier.fillMaxWidth(),
@@ -168,6 +205,7 @@ fun LoginScreen(
             Spacer(modifier = Modifier.height(6.dp))
             OutlinedTextField(
                 value = password,
+                enabled = !busy,
                 onValueChange = { password = it },
                 placeholder = { Text("Masukkan kata sandi", fontSize = 14.sp, color = TextSecondary) },
                 visualTransformation = PasswordVisualTransformation(),
@@ -188,7 +226,7 @@ fun LoginScreen(
                 textAlign = TextAlign.Center,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clickable { onRegisterClick() }
+                    .clickable(enabled = !busy) { onRegisterClick() }
                     .padding(8.dp)
             )
 

@@ -55,7 +55,10 @@ import com.example.panitiahub.ui.theme.TextSecondary
 fun HomeScreen(
     onNavigateRoute: (String) -> Unit,
     onNavigateModule: (String) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    accountName: String? = null,
+    accountRole: String? = null,
+    onAccountClick: () -> Unit = {}
 ) {
     Scaffold(
         modifier = modifier.fillMaxSize(),
@@ -110,18 +113,24 @@ fun HomeScreen(
                         modifier = Modifier.weight(1f)
                     ) {
                         Text(
-                            text = "Halo, Dimas Aditya! 👋",
+                            text = accountName?.let { "Halo, $it!" } ?: "Halo, Panitia!",
                             fontSize = 18.sp,
                             fontWeight = FontWeight.Bold,
                             color = Color.White
                         )
                         Spacer(modifier = Modifier.height(3.dp))
                         Text(
-                            text = "Sie Acara · PanitiaHub Event 2026",
+                            text = accountRole?.takeIf { it.isNotBlank() } ?: "PanitiaHub",
                             fontSize = 13.sp,
                             color = Color.White.copy(alpha = 0.85f)
                         )
                     }
+                    Text(
+                        text = if (accountName == null) "Masuk" else "Keluar",
+                        color = Color.White,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.clickable(onClick = onAccountClick).padding(8.dp)
+                    )
                 }
             }
 

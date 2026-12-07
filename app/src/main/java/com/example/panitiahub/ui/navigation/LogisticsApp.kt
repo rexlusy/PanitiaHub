@@ -1,6 +1,30 @@
 package com.example.panitiahub.ui.navigation
 
+import java.util.UUID
+import android.widget.Toast
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.key
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import com.example.panitiahub.data.PanitiaAccount
+import com.example.panitiahub.data.featureError
+import com.example.panitiahub.data.supabase
+import com.example.panitiahub.data.toPanitiaAccount
+import io.github.jan.supabase.auth.auth
+import io.github.jan.supabase.auth.status.SessionStatus
+import androidx.lifecycle.withResumed
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -13,11 +37,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.example.panitiahub.data.ContactItem
-import com.example.panitiahub.data.ExpenseItem
 import com.example.panitiahub.data.SampleContactData
-import com.example.panitiahub.data.SampleData
-import com.example.panitiahub.data.SampleExpenseData
-import com.example.panitiahub.data.SampleNoticeData
 import com.example.panitiahub.data.SampleTaskData
 import com.example.panitiahub.ui.screens.BorrowFormScreen
 import com.example.panitiahub.ui.screens.ContactDetailScreen
@@ -39,7 +59,10 @@ import com.example.panitiahub.ui.screens.RegisterScreen
 import com.example.panitiahub.ui.screens.TaskDetailScreen
 import com.example.panitiahub.ui.screens.TaskFormScreen
 import com.example.panitiahub.ui.screens.TaskListScreen
+import com.example.panitiahub.ui.viewmodel.AnnouncementViewModel
 import com.example.panitiahub.ui.viewmodel.ContactViewModel
+import com.example.panitiahub.ui.viewmodel.ExpenseViewModel
+import com.example.panitiahub.ui.viewmodel.LogisticsViewModel
 
 sealed class Screen(val route: String) {
     // Auth & Onboarding flow
@@ -89,7 +112,29 @@ sealed class Screen(val route: String) {
 
 @Composable
 fun LogisticsApp() {
+    val status by supabase.auth.sessionStatus.collectAsState()
+    if (status is SessionStatus.Initializing) {
+        Column(Modifier.fillMaxSize(), Arrangement.Center, Alignment.CenterHorizontally) {
+            CircularProgressIndicator()
+        }
+        return
+    }
+    val account = (status as? SessionStatus.Authenticated)?.session?.user?.toPanitiaAccount()
+    var sessionGeneration by rememberSaveable { mutableStateOf(0) }
+    key(sessionGeneration) {
+        PanitiaNavigation(account, sessionGeneration) { sessionGeneration++ }
+    }
+}
+
+@Composable
+private fun PanitiaNavigation(account: PanitiaAccount?, generation: Int, onSessionChanged: () -> Unit) {
     val navController = rememberNavController()
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var signingOut by remember { mutableStateOf(false) }
+    val startRoute = rememberSaveable {
+        if (supabase.auth.currentUserOrNull() == null) Screen.Onboarding.route else Screen.HomeDashboard.route
+    }
 
     // Modul 1: Contact ViewModel backed by Supabase
     val contactViewModel: ContactViewModel = viewModel()
@@ -97,20 +142,31 @@ fun LogisticsApp() {
     val isContactLoading by contactViewModel.isLoading.collectAsState()
     var selectedContactToEdit by remember { mutableStateOf<ContactItem?>(null) }
 
-    var itemsList by remember { mutableStateOf(SampleData.initialItems) }
-    var expenseList by remember { mutableStateOf(SampleExpenseData.initialExpenses) }
-    var taskList by remember { mutableStateOf(SampleTaskData.initialTasks) }
-    var noticeList by remember { mutableStateOf(SampleNoticeData.initialNotices) }
+    // Modul 2: Logistics ViewModel backed by Supabase
+    val logisticsViewModel: LogisticsViewModel = viewModel(key = "logistics-${account?.id}-$generation")
 
-    var selectedExpenseToEdit by remember { mutableStateOf<ExpenseItem?>(null) }
+    // Modul 3: Expense ViewModel backed by Supabase
+    val expenseViewModel: ExpenseViewModel = viewModel(key = "expenses-${account?.id}-$generation")
+    val expenseList by expenseViewModel.expenses.collectAsState()
+
+    // Modul 5: Announcement ViewModel backed by Supabase
+    val announcementViewModel: AnnouncementViewModel = viewModel(key = "announcements-${account?.id}-$generation")
+    val noticeList by announcementViewModel.announcements.collectAsState()
+
+    var taskList by remember { mutableStateOf(SampleTaskData.initialTasks) }
 
     NavHost(
         navController = navController,
-        startDestination = Screen.Onboarding.route
+        startDestination = startRoute
     ) {
         // --- AUTH & ONBOARDING ---
         composable(Screen.Onboarding.route) {
             OnboardingScreen(
+                onGuestClick = {
+                    navController.navigate(Screen.HomeDashboard.route) {
+                        popUpTo(Screen.Onboarding.route) { inclusive = true }
+                    }
+                },
                 onContinueClick = {
                     navController.navigate(Screen.EventCodeGate.route)
                 },
@@ -134,11 +190,7 @@ fun LogisticsApp() {
         composable(Screen.Login.route) {
             LoginScreen(
                 onBackClick = { navController.popBackStack() },
-                onLoginSuccess = {
-                    navController.navigate(Screen.HomeDashboard.route) {
-                        popUpTo(Screen.Onboarding.route) { inclusive = true }
-                    }
-                },
+                onLoginSuccess = onSessionChanged,
                 onRegisterClick = {
                     navController.navigate(Screen.Register.route)
                 }
@@ -149,8 +201,14 @@ fun LogisticsApp() {
             RegisterScreen(
                 onBackClick = { navController.popBackStack() },
                 onRegisterSuccess = {
-                    navController.navigate(Screen.HomeDashboard.route) {
-                        popUpTo(Screen.Onboarding.route) { inclusive = true }
+                    if (supabase.auth.currentUserOrNull() != null) {
+                        onSessionChanged()
+                    } else {
+                        Toast.makeText(context, "Periksa email Anda untuk konfirmasi akun, lalu masuk.", Toast.LENGTH_LONG).show()
+                        navController.navigate(Screen.Login.route) {
+                            popUpTo(Screen.Register.route) { inclusive = true }
+                            launchSingleTop = true
+                        }
                     }
                 },
                 onLoginClick = {
@@ -164,6 +222,27 @@ fun LogisticsApp() {
         // --- HOME DASHBOARD HUB ---
         composable(Screen.HomeDashboard.route) {
             HomeScreen(
+                accountName = account?.name,
+                accountRole = account?.role,
+                onAccountClick = {
+                    if (account == null) {
+                        navController.navigate(Screen.Login.route) { launchSingleTop = true }
+                    } else if (!signingOut) {
+                        signingOut = true
+                        scope.launch {
+                            try {
+                                supabase.auth.signOut()
+                                onSessionChanged()
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                Toast.makeText(context, featureError(e), Toast.LENGTH_LONG).show()
+                            } finally {
+                                signingOut = false
+                            }
+                        }
+                    }
+                },
                 onNavigateRoute = { route -> navigateBottomBar(navController, route) },
                 onNavigateModule = { module ->
                     when (module) {
@@ -250,109 +329,101 @@ fun LogisticsApp() {
         // --- MODUL 2: Logistics ---
         composable(Screen.LogisticsPager.route) {
             LogisticsPagerScreen(
-                items = itemsList,
-                onItemClick = { item ->
-                    navController.navigate(Screen.LogisticsDetail.createRoute(item.id))
-                },
-                onReturnClick = { item ->
-                    itemsList = itemsList.map {
-                        if (it.id == item.id) it.copy(isReturned = true) else it
-                    }
-                },
-                onAddClick = {
-                    navController.navigate(Screen.BorrowForm.route)
-                },
-                onNavigateRoute = { route -> navigateBottomBar(navController, route) }
+                viewModel = logisticsViewModel,
+                onItemClick = { navController.navigate(Screen.LogisticsDetail.createRoute(it.id)) },
+                onAddClick = { navController.navigate(Screen.BorrowForm.route) },
+                onNavigateRoute = { navigateBottomBar(navController, it) }
             )
         }
 
-        composable(
-            route = Screen.LogisticsDetail.route,
-            arguments = listOf(navArgument("itemId") { type = NavType.StringType })
-        ) { backStackEntry ->
-            val itemId = backStackEntry.arguments?.getString("itemId") ?: ""
-            val item = itemsList.find { it.id == itemId } ?: itemsList.firstOrNull() ?: SampleData.initialItems[0]
-
+        composable(Screen.LogisticsDetail.route, arguments = listOf(navArgument("itemId") { type = NavType.StringType })) { entry ->
             LogisticsDetailScreen(
-                item = item,
-                onBackClick = { navController.popBackStack() },
-                onConfirmReturnClick = {
-                    itemsList = itemsList.map {
-                        if (it.id == item.id) it.copy(isReturned = true) else it
-                    }
-                    navController.popBackStack()
-                },
-                onCancelItemClick = {
-                    itemsList = itemsList.filterNot { it.id == item.id }
-                    navController.popBackStack()
-                }
+                viewModel = logisticsViewModel,
+                itemId = entry.arguments?.getString("itemId").orEmpty(),
+                onBackClick = { navController.popBackStack() }
             )
         }
 
         composable(Screen.BorrowForm.route) {
-            BorrowFormScreen(
-                onBackClick = { navController.popBackStack() },
-                onSubmit = { newItem ->
-                    itemsList = listOf(newItem) + itemsList
-                    navController.popBackStack()
-                }
-            )
+            BorrowFormScreen(viewModel = logisticsViewModel, onBackClick = { navController.popBackStack() })
         }
 
         // --- MODUL 3: Finance / Expense ---
         composable(Screen.ExpenseList.route) {
+            LaunchedEffect(expenseViewModel) { expenseViewModel.loadExpenses() }
             ExpenseListScreen(
                 expenses = expenseList,
-                onExpenseClick = { expense ->
-                    navController.navigate(Screen.ExpenseDetail.createRoute(expense.id))
+                isLoading = expenseViewModel.isLoading.collectAsState().value,
+                errorMessage = expenseViewModel.errorMessage.collectAsState().value,
+                onExpenseClick = {
+                    expenseViewModel.clearError()
+                    navController.navigate(Screen.ExpenseDetail.createRoute(it.id))
                 },
                 onAddExpenseClick = {
-                    selectedExpenseToEdit = null
+                    expenseViewModel.clearError()
                     navController.navigate(Screen.ExpenseForm.route)
                 },
-                onNavigateRoute = { route -> navigateBottomBar(navController, route) }
+                onNavigateRoute = { navigateBottomBar(navController, it) }
             )
+        }
+
+        composable(Screen.ExpenseDetail.route, arguments = listOf(navArgument("expenseId") { type = NavType.StringType })) { entry ->
+            val id = entry.arguments?.getString("expenseId")
+            val deletedId by expenseViewModel.deletedExpenseId.collectAsState()
+            LaunchedEffect(deletedId, id) {
+                if (id != null && deletedId == id) entry.lifecycle.withResumed {
+                    if (expenseViewModel.consumeDeletedExpense(id)) navController.popBackStack()
+                }
+            }
+            val expense = expenseList.find { it.id == id }
+            if (expense == null) {
+                LaunchedEffect(id, expenseViewModel) { expenseViewModel.loadExpenses() }
+                RecordStatus(expenseViewModel.isLoading.collectAsState().value, expenseViewModel.errorMessage.collectAsState().value) { navController.popBackStack() }
+            } else {
+                ExpenseDetailScreen(
+                    item = expense,
+                    errorMessage = expenseViewModel.errorMessage.collectAsState().value,
+                    saving = expenseViewModel.isSaving.collectAsState().value,
+                    loadPhoto = expenseViewModel::loadReceiptPhoto,
+                    onBackClick = { navController.popBackStack() },
+                    onEditClick = {
+                        expenseViewModel.clearError()
+                        navController.navigate("${Screen.ExpenseForm.route}?expenseId=${expense.id}")
+                    },
+                    onDeleteClick = { expenseViewModel.deleteExpense(expense.id) }
+                )
+            }
         }
 
         composable(
-            route = Screen.ExpenseDetail.route,
-            arguments = listOf(navArgument("expenseId") { type = NavType.StringType })
-        ) { backStackEntry ->
-            val expenseId = backStackEntry.arguments?.getString("expenseId") ?: ""
-            val expense = expenseList.find { it.id == expenseId } ?: expenseList.firstOrNull() ?: SampleExpenseData.initialExpenses[0]
-
-            ExpenseDetailScreen(
-                item = expense,
-                onBackClick = { navController.popBackStack() },
-                onEditClick = {
-                    selectedExpenseToEdit = expense
-                    navController.navigate(Screen.ExpenseForm.route)
-                },
-                onDeleteClick = {
-                    expenseList = expenseList.filterNot { it.id == expense.id }
-                    navController.popBackStack()
-                }
-            )
-        }
-
-        composable(Screen.ExpenseForm.route) {
-            ExpenseFormScreen(
-                initialItem = selectedExpenseToEdit,
-                onBackClick = {
-                    selectedExpenseToEdit = null
-                    navController.popBackStack()
-                },
-                onSubmit = { savedExpense ->
-                    val existingIndex = expenseList.indexOfFirst { it.id == savedExpense.id }
-                    expenseList = if (existingIndex >= 0) {
-                        expenseList.toMutableList().apply { set(existingIndex, savedExpense) }
-                    } else {
-                        listOf(savedExpense) + expenseList
+            route = "${Screen.ExpenseForm.route}?expenseId={expenseId}",
+            arguments = listOf(navArgument("expenseId") { type = NavType.StringType; nullable = true; defaultValue = null })
+        ) { entry ->
+            val editId = entry.arguments?.getString("expenseId")
+            val formId = rememberSaveable { UUID.randomUUID().toString() }
+            val savedFormId by expenseViewModel.savedFormId.collectAsState()
+            LaunchedEffect(savedFormId, formId) {
+                if (savedFormId == formId) entry.lifecycle.withResumed {
+                    if (expenseViewModel.consumeSavedForm(formId)) {
+                        Toast.makeText(context, "Pengeluaran tersimpan.", Toast.LENGTH_SHORT).show()
+                        navController.popBackStack()
                     }
-                    selectedExpenseToEdit = null
-                    navController.popBackStack()
                 }
-            )
+            }
+            val original = expenseList.find { it.id == editId }
+            if (editId != null && original == null) {
+                LaunchedEffect(editId, expenseViewModel) { expenseViewModel.loadExpenses() }
+                RecordStatus(expenseViewModel.isLoading.collectAsState().value, expenseViewModel.errorMessage.collectAsState().value) { navController.popBackStack() }
+            } else {
+                ExpenseFormScreen(
+                    initialItem = original,
+                    formId = formId,
+                    saving = expenseViewModel.isSaving.collectAsState().value,
+                    errorMessage = expenseViewModel.errorMessage.collectAsState().value,
+                    onBackClick = { navController.popBackStack() },
+                    onSubmit = expenseViewModel::saveExpense
+                )
+            }
         }
 
         // --- MODUL 4: Tasks ---
@@ -364,7 +435,7 @@ fun LogisticsApp() {
                 },
                 onToggleTaskCompleted = { task ->
                     taskList = taskList.map {
-                        if (it.id == task.id) it.copy(isCompleted = !it.isCompleted) else it
+                        if (it.id == task.id) task.copy(isCompleted = !task.isCompleted) else task
                     }
                 },
                 onAddTaskClick = {
@@ -386,7 +457,7 @@ fun LogisticsApp() {
                 onBackClick = { navController.popBackStack() },
                 onToggleCompleted = {
                     taskList = taskList.map {
-                        if (it.id == task.id) it.copy(isCompleted = !it.isCompleted) else it
+                        if (it.id == task.id) task.copy(isCompleted = !task.isCompleted) else task
                     }
                 },
                 onDeleteClick = {
@@ -424,40 +495,88 @@ fun LogisticsApp() {
 
         // --- MODUL 5: Notice Board ---
         composable(Screen.NoticeBoard.route) {
+            LaunchedEffect(announcementViewModel) { announcementViewModel.loadAnnouncements() }
             NoticeBoardScreen(
                 notices = noticeList,
-                onNoticeClick = { notice ->
-                    navController.navigate(Screen.NoticeDetail.createRoute(notice.id))
+                isLoading = announcementViewModel.isLoading.collectAsState().value,
+                errorMessage = announcementViewModel.listError.collectAsState().value,
+                onRetry = announcementViewModel::loadAnnouncements,
+                onNoticeClick = {
+                    announcementViewModel.clearSaveError()
+                    navController.navigate(Screen.NoticeDetail.createRoute(it.id))
                 },
                 onAddNoticeClick = {
+                    announcementViewModel.clearSaveError()
                     navController.navigate(Screen.NoticeForm.route)
                 },
-                onNavigateRoute = { route -> navigateBottomBar(navController, route) }
+                onNavigateRoute = { navigateBottomBar(navController, it) }
             )
+        }
+
+        composable(Screen.NoticeDetail.route, arguments = listOf(navArgument("noticeId") { type = NavType.StringType })) { entry ->
+            val id = entry.arguments?.getString("noticeId")
+            val deletedId by announcementViewModel.deletedId.collectAsState()
+            LaunchedEffect(deletedId, id) {
+                if (id != null && deletedId == id) entry.lifecycle.withResumed {
+                    if (announcementViewModel.consumeDeleted(id)) {
+                        Toast.makeText(context, "Pengumuman dihapus.", Toast.LENGTH_SHORT).show()
+                        navController.popBackStack()
+                    }
+                }
+            }
+            val notice = noticeList.find { it.id == id }
+            if (notice == null) {
+                LaunchedEffect(id, announcementViewModel) { announcementViewModel.loadAnnouncements() }
+                RecordStatus(announcementViewModel.isLoading.collectAsState().value, announcementViewModel.listError.collectAsState().value) { navController.popBackStack() }
+            } else {
+                NoticeDetailScreen(
+                    notice = notice,
+                    onBackClick = { navController.popBackStack() },
+                    onEdit = {
+                        announcementViewModel.clearSaveError()
+                        navController.navigate("${Screen.NoticeForm.route}?noticeId=${notice.id}")
+                    },
+                    onDelete = { announcementViewModel.deleteAnnouncement(notice.id) },
+                    saving = announcementViewModel.isSaving.collectAsState().value,
+                    errorMessage = announcementViewModel.saveError.collectAsState().value
+                )
+            }
         }
 
         composable(
-            route = Screen.NoticeDetail.route,
-            arguments = listOf(navArgument("noticeId") { type = NavType.StringType })
-        ) { backStackEntry ->
-            val noticeId = backStackEntry.arguments?.getString("noticeId") ?: ""
-            val notice = noticeList.find { it.id == noticeId } ?: noticeList.firstOrNull() ?: SampleNoticeData.initialNotices[0]
-
-            NoticeDetailScreen(
-                notice = notice,
-                onBackClick = { navController.popBackStack() }
-            )
-        }
-
-        composable(Screen.NoticeForm.route) {
+            route = "${Screen.NoticeForm.route}?noticeId={noticeId}",
+            arguments = listOf(navArgument("noticeId") { type = NavType.StringType; nullable = true; defaultValue = null })
+        ) { entry ->
+            val editId = entry.arguments?.getString("noticeId")
+            val original = noticeList.find { it.id == editId }
+            if (editId != null && original == null) {
+                LaunchedEffect(editId, announcementViewModel) { announcementViewModel.loadAnnouncements() }
+                RecordStatus(announcementViewModel.isLoading.collectAsState().value, announcementViewModel.listError.collectAsState().value) { navController.popBackStack() }
+                return@composable
+            }
             NoticeFormScreen(
+                initialItem = original,
                 onBackClick = { navController.popBackStack() },
-                onSubmit = { newNotice ->
-                    noticeList = listOf(newNotice) + noticeList
-                    navController.popBackStack()
+                isSaving = announcementViewModel.isSaving.collectAsState().value,
+                errorMessage = announcementViewModel.saveError.collectAsState().value,
+                onSubmit = { draft -> announcementViewModel.saveAnnouncement(draft, editId) },
+                publishedId = announcementViewModel.publishedId.collectAsState().value,
+                onPublished = { id ->
+                    if (navController.currentBackStackEntry == entry && announcementViewModel.consumePublished(id)) {
+                        Toast.makeText(context, if (editId == null) "Pengumuman berhasil diterbitkan." else "Perubahan tersimpan.", Toast.LENGTH_SHORT).show()
+                        navController.popBackStack()
+                    }
                 }
             )
         }
+    }
+}
+
+@Composable
+private fun RecordStatus(loading: Boolean, error: String?, onBack: () -> Unit) {
+    Column(Modifier.fillMaxSize(), Arrangement.Center, Alignment.CenterHorizontally) {
+        if (loading) CircularProgressIndicator() else Text(error ?: "Data tidak ditemukan atau tidak dapat diakses.")
+        TextButton(onClick = onBack) { Text("Kembali") }
     }
 }
 

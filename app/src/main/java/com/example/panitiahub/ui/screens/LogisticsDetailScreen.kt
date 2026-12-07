@@ -1,5 +1,6 @@
 package com.example.panitiahub.ui.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -22,6 +23,7 @@ import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Phone
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material3.Button
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -30,9 +32,16 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -43,6 +52,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import java.util.UUID
+import com.example.panitiahub.ui.viewmodel.LogisticsViewModel
 import com.example.panitiahub.data.LogisticsItem
 import com.example.panitiahub.data.SampleData
 import com.example.panitiahub.ui.components.LogisticsIconCanvas
@@ -57,15 +68,65 @@ import com.example.panitiahub.ui.theme.TextDestructive
 import com.example.panitiahub.ui.theme.TextPrimary
 import com.example.panitiahub.ui.theme.TextSecondary
 
+@Composable
+fun LogisticsDetailScreen(viewModel: LogisticsViewModel, itemId: String, onBackClick: () -> Unit) {
+    var editing by rememberSaveable(itemId) { mutableStateOf(false) }
+    if (editing) {
+        BackHandler { editing = false }
+        BorrowFormScreen(viewModel, onBackClick = { editing = false }, editId = itemId)
+        return
+    }
+    val owner = rememberSaveable { UUID.randomUUID().toString() }
+    val error = logisticsFeedback(viewModel, owner, onBackClick)
+    LaunchedEffect(viewModel, itemId) { viewModel.loadItems() }
+    val item = viewModel.items.find { it.id == itemId }
+    if (item == null) {
+        Column(modifier = Modifier.fillMaxSize().padding(24.dp)) {
+            Text(viewModel.loadError ?: if (viewModel.isLoading) "Memuat peminjaman…" else "Peminjaman tidak ditemukan.")
+            TextButton(onClick = viewModel::loadItems) { Text("Muat ulang") }
+            TextButton(onClick = onBackClick) { Text("Kembali") }
+        }
+        return
+    }
+    LogisticsDetailScreen(
+        item = item,
+        onEditClick = { editing = true },
+        onBackClick = onBackClick,
+        onConfirmReturnClick = { viewModel.markAsReturned(itemId, owner) },
+        onCancelItemClick = { viewModel.deleteLogistics(itemId, owner) },
+        isSaving = viewModel.isSaving,
+        error = error ?: viewModel.loadError
+    )
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun LogisticsDetailScreen(
+private fun LogisticsDetailScreen(
     item: LogisticsItem,
     onBackClick: () -> Unit,
     onConfirmReturnClick: () -> Unit,
     onCancelItemClick: () -> Unit,
+    onEditClick: () -> Unit = {},
+    isSaving: Boolean = false,
+    error: String? = null,
     modifier: Modifier = Modifier
 ) {
+    BackHandler(enabled = isSaving) {}
+    var confirmDelete by rememberSaveable(item.id) { mutableStateOf(false) }
+    if (confirmDelete) {
+        AlertDialog(
+            onDismissRequest = { confirmDelete = false },
+            title = { Text("Hapus peminjaman?") },
+            text = { Text("Catatan ${item.name} atas nama ${item.borrowerName} akan dihapus.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmDelete = false
+                    onCancelItemClick()
+                }) { Text("Hapus", color = TextDestructive) }
+            },
+            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Batal") } }
+        )
+    }
     Scaffold(
         modifier = modifier.fillMaxSize(),
         containerColor = AppBackground,
@@ -80,7 +141,7 @@ fun LogisticsDetailScreen(
                     )
                 },
                 navigationIcon = {
-                    IconButton(onClick = onBackClick) {
+                    IconButton(onClick = onBackClick, enabled = !isSaving) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
                             contentDescription = "Kembali",
@@ -102,6 +163,7 @@ fun LogisticsDetailScreen(
             ) {
                 Button(
                     onClick = onConfirmReturnClick,
+                    enabled = !isSaving && !item.isReturned,
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(52.dp),
@@ -128,6 +190,8 @@ fun LogisticsDetailScreen(
                 .verticalScroll(rememberScrollState())
         ) {
             Spacer(modifier = Modifier.height(8.dp))
+
+            error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
 
             // Card 1: Item Image / Header Box
             Card(
@@ -231,7 +295,9 @@ fun LogisticsDetailScreen(
 
             Spacer(modifier = Modifier.height(24.dp))
 
-            // Cancel / Delete Action Text
+            TextButton(onClick = onEditClick, enabled = !isSaving, modifier = Modifier.fillMaxWidth()) {
+                Text("Ubah Peminjaman")
+            }
             Text(
                 text = "Batalkan / Hapus Catatan",
                 fontSize = 14.sp,
@@ -240,7 +306,7 @@ fun LogisticsDetailScreen(
                 textAlign = TextAlign.Center,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clickable { onCancelItemClick() }
+                    .clickable(enabled = !isSaving) { confirmDelete = true }
                     .padding(8.dp)
             )
 

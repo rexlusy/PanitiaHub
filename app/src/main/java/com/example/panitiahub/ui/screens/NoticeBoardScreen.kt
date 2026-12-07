@@ -26,8 +26,10 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -43,6 +45,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.panitiahub.data.NoticeItem
 import com.example.panitiahub.data.SampleNoticeData
+import com.example.panitiahub.data.noticePriorities
 import com.example.panitiahub.ui.components.AppBottomNavigationBar
 import com.example.panitiahub.ui.theme.AppBackground
 import com.example.panitiahub.ui.theme.BadgeOrangeBg
@@ -62,11 +65,14 @@ fun NoticeBoardScreen(
     onNoticeClick: (NoticeItem) -> Unit,
     onAddNoticeClick: () -> Unit,
     onNavigateRoute: (String) -> Unit,
+    isLoading: Boolean = false,
+    errorMessage: String? = null,
+    onRetry: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var selectedPriority by remember { mutableStateOf("Semua") }
 
-    val priorities = listOf("Semua", "Mendesak", "Penting", "Informasi")
+    val priorities = listOf("Semua") + noticePriorities
 
     val filteredNotices = if (selectedPriority == "Semua") {
         notices
@@ -150,7 +156,15 @@ fun NoticeBoardScreen(
 
             Spacer(modifier = Modifier.height(16.dp))
 
-            // Notice Cards List
+            when {
+                isLoading -> LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                errorMessage != null -> {
+                    Text(errorMessage, color = TextDestructive)
+                    TextButton(onClick = onRetry) { Text("Coba lagi") }
+                }
+                filteredNotices.isEmpty() -> Text("Belum ada pengumuman.", color = TextSecondary)
+            }
+
             LazyColumn(
                 contentPadding = PaddingValues(bottom = 80.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
@@ -175,7 +189,7 @@ fun NoticeCardItem(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val isUrgent = notice.priority.equals("Mendesak", ignoreCase = true)
+    val isUrgent = notice.priority == "Darurat"
     val badgeBg = if (isUrgent) Color(0xFFFDE8E8) else BadgeOrangeBg
     val badgeText = if (isUrgent) TextDestructive else BadgeOrangeText
 

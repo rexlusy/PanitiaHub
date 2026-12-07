@@ -1,6 +1,26 @@
 package com.example.panitiahub.ui.screens
 
-import androidx.compose.foundation.Canvas
+import androidx.activity.compose.BackHandler
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.ImageDecoder
+import android.os.Build
+import androidx.compose.foundation.Image
+import androidx.compose.runtime.*
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.layout.ContentScale
+import com.example.panitiahub.data.featureError
+import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -63,8 +83,27 @@ fun ExpenseDetailScreen(
     onBackClick: () -> Unit,
     onEditClick: () -> Unit,
     onDeleteClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    errorMessage: String? = null,
+    saving: Boolean = false,
+    loadPhoto: suspend (String) -> String = { error("Foto tidak tersedia.") }
 ) {
+    BackHandler(enabled = saving) {}
+    var confirmDelete by remember(item.id) { mutableStateOf(false) }
+    if (confirmDelete) {
+        AlertDialog(
+            onDismissRequest = { confirmDelete = false },
+            title = { Text("Hapus pengeluaran?") },
+            text = { Text("Catatan “${item.title}” dan foto notanya akan dihapus.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmDelete = false
+                    onDeleteClick()
+                }) { Text("Hapus", color = TextDestructive) }
+            },
+            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Batal") } }
+        )
+    }
     Scaffold(
         modifier = modifier.fillMaxSize(),
         containerColor = AppBackground,
@@ -79,7 +118,7 @@ fun ExpenseDetailScreen(
                     )
                 },
                 navigationIcon = {
-                    IconButton(onClick = onBackClick) {
+                    IconButton(enabled = !saving, onClick = onBackClick) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
                             contentDescription = "Kembali",
@@ -100,6 +139,7 @@ fun ExpenseDetailScreen(
                     .padding(horizontal = 20.dp, vertical = 16.dp)
             ) {
                 Button(
+                    enabled = !saving,
                     onClick = onEditClick,
                     modifier = Modifier
                         .fillMaxWidth()
@@ -128,6 +168,7 @@ fun ExpenseDetailScreen(
         ) {
             Spacer(modifier = Modifier.height(8.dp))
 
+            errorMessage?.let { Text(it, color = TextDestructive, modifier = Modifier.padding(bottom = 8.dp)) }
             // Main Info Card
             Card(
                 modifier = Modifier.fillMaxWidth(),
@@ -186,6 +227,10 @@ fun ExpenseDetailScreen(
 
                     Spacer(modifier = Modifier.height(12.dp))
 
+                    if (item.note.isNotBlank()) {
+                        Text(item.note, color = TextPrimary)
+                        Spacer(Modifier.height(8.dp))
+                    }
                     // PIC Name
                     Text(
                         text = "PIC Pembeli: ${item.picName}",
@@ -208,63 +253,8 @@ fun ExpenseDetailScreen(
 
             Spacer(modifier = Modifier.height(12.dp))
 
-            // Receipt Photo Display Frame
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(260.dp)
-                    .clip(RoundedCornerShape(20.dp))
-                    .background(Color(0xFFB4B7BD)),
-                contentAlignment = Alignment.Center
-            ) {
-                DetailedReceiptGraphic(
-                    modifier = Modifier
-                        .fillMaxWidth(0.58f)
-                        .height(220.dp)
-                )
-            }
-
-            Spacer(modifier = Modifier.height(16.dp))
-
-            // Row of Action Buttons (Lihat Gambar Penuh & Ganti Foto)
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                OutlinedButton(
-                    onClick = {},
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(48.dp),
-                    shape = RoundedCornerShape(14.dp),
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = PrimaryBlue),
-                    border = androidx.compose.foundation.BorderStroke(1.5.dp, PrimaryBlue)
-                ) {
-                    Text(
-                        text = "Lihat Gambar Penuh",
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                }
-
-                OutlinedButton(
-                    onClick = {},
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(48.dp),
-                    shape = RoundedCornerShape(14.dp),
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = PrimaryBlue),
-                    border = androidx.compose.foundation.BorderStroke(1.5.dp, PrimaryBlue)
-                ) {
-                    Text(
-                        text = "Ganti Foto",
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(20.dp))
+            ReceiptPhoto(item.receiptPath, loadPhoto)
+            OutlinedButton(onClick = onEditClick, enabled = !saving) { Text("Ganti Foto") }
 
             // Delete Action
             Text(
@@ -275,7 +265,7 @@ fun ExpenseDetailScreen(
                 textAlign = TextAlign.Center,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clickable { onDeleteClick() }
+                    .clickable(enabled = !saving) { confirmDelete = true }
                     .padding(8.dp)
             )
 
@@ -285,117 +275,73 @@ fun ExpenseDetailScreen(
 }
 
 @Composable
-private fun DetailedReceiptGraphic(
-    modifier: Modifier = Modifier
-) {
-    Box(
-        modifier = modifier
-            .clip(RoundedCornerShape(8.dp))
-            .background(Color.White)
-            .padding(14.dp)
-    ) {
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            modifier = Modifier.fillMaxSize()
-        ) {
-            Text(
-                text = "TOKO ALAT KAMPUS",
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Bold,
-                color = Color.Black,
-                textAlign = TextAlign.Center
-            )
-            Text(
-                text = "Perlengkapan Alat Tulis & Stationery\nJl. Melati No. 12 · Kota Sejahtera",
-                fontSize = 8.sp,
-                color = Color.DarkGray,
-                textAlign = TextAlign.Center,
-                lineHeight = 10.sp
-            )
-
-            Spacer(modifier = Modifier.height(6.dp))
-
-            Canvas(modifier = Modifier.fillMaxWidth().height(1.dp)) {
-                drawLine(
-                    color = Color.LightGray,
-                    start = Offset(0f, 0f),
-                    end = Offset(size.width, 0f),
-                    strokeWidth = 1.dp.toPx()
-                )
-            }
-
-            Spacer(modifier = Modifier.height(6.dp))
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text(text = "Tanggal  : 03/11/2026\nWaktu    : 10:24", fontSize = 8.sp, color = Color.DarkGray, lineHeight = 10.sp)
-                Text(text = "Kasir : 01", fontSize = 8.sp, color = Color.DarkGray)
-            }
-
-            Spacer(modifier = Modifier.height(6.dp))
-
-            Canvas(modifier = Modifier.fillMaxWidth().height(1.dp)) {
-                drawLine(
-                    color = Color.LightGray,
-                    start = Offset(0f, 0f),
-                    end = Offset(size.width, 0f),
-                    strokeWidth = 1.dp.toPx()
-                )
-            }
-
-            Spacer(modifier = Modifier.height(6.dp))
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text(text = "Item", fontSize = 8.sp, fontWeight = FontWeight.Bold)
-                Text(text = "Qty  Harga  Jumlah", fontSize = 8.sp, fontWeight = FontWeight.Bold)
-            }
-
-            Spacer(modifier = Modifier.height(4.dp))
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text(text = "BATERAI AA\n(3 x 25.000)", fontSize = 8.sp, color = Color.Black, lineHeight = 9.sp)
-                Text(text = "3   25.000   75.000", fontSize = 8.sp, color = Color.Black)
-            }
-
-            Spacer(modifier = Modifier.weight(1f))
-
-            Canvas(modifier = Modifier.fillMaxWidth().height(1.dp)) {
-                drawLine(
-                    color = Color.LightGray,
-                    start = Offset(0f, 0f),
-                    end = Offset(size.width, 0f),
-                    strokeWidth = 1.dp.toPx()
-                )
-            }
-
-            Spacer(modifier = Modifier.height(4.dp))
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text(text = "TOTAL", fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                Text(text = "RP75.000", fontSize = 10.sp, fontWeight = FontWeight.Bold)
-            }
-
-            Spacer(modifier = Modifier.height(4.dp))
-
-            Text(
-                text = "Terima kasih atas kunjungan Anda\nSemoga sukses selalu!\n*** SAMPLE ***",
-                fontSize = 7.sp,
-                color = Color.Gray,
-                textAlign = TextAlign.Center,
-                lineHeight = 9.sp
-            )
+private fun ReceiptPhoto(path: String?, loadPhoto: suspend (String) -> String) {
+    if (path.isNullOrBlank()) {
+        Text("Foto nota tidak tersedia.", color = TextSecondary)
+        return
+    }
+    val cache = LocalContext.current.cacheDir
+    var attempt by remember(path) { mutableIntStateOf(0) }
+    var bitmap by remember(path) { mutableStateOf<Bitmap?>(null) }
+    var error by remember(path) { mutableStateOf<String?>(null) }
+    var fullScreen by remember(path) { mutableStateOf(false) }
+    LaunchedEffect(path, attempt) {
+        error = null
+        try {
+            val url = loadPhoto(path)
+            bitmap = withContext(Dispatchers.IO) { downloadReceipt(cache, url) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            error = featureError(e)
         }
+    }
+    val photo = bitmap
+    if (photo != null) {
+        Image(photo.asImageBitmap(), contentDescription = "Foto nota",
+            modifier = Modifier.fillMaxWidth().height(260.dp).clickable { fullScreen = true }, contentScale = ContentScale.Fit)
+        OutlinedButton(onClick = { fullScreen = true }) { Text("Lihat Gambar Penuh") }
+        if (fullScreen) {
+            Dialog(onDismissRequest = { fullScreen = false }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+                Column(Modifier.fillMaxSize().background(Color.Black)) {
+                    Image(photo.asImageBitmap(), contentDescription = "Foto nota penuh",
+                        modifier = Modifier.fillMaxWidth().weight(1f), contentScale = ContentScale.Fit)
+                    Button(onClick = { fullScreen = false }, modifier = Modifier.align(Alignment.CenterHorizontally)) { Text("Tutup") }
+                }
+            }
+        }
+    } else if (error != null) {
+        Text(error.orEmpty(), color = TextDestructive)
+        OutlinedButton(onClick = { attempt++ }) { Text("Muat ulang foto") }
+    } else {
+        Text("Memuat foto nota…", color = TextSecondary)
+    }
+}
+
+private fun downloadReceipt(cache: File, signedUrl: String): Bitmap {
+    val temp = File.createTempFile("nota-detail-", ".image", cache)
+    val connection = URL(signedUrl).openConnection() as HttpURLConnection
+    try {
+        connection.connectTimeout = 15000
+        connection.readTimeout = 30000
+        connection.useCaches = false
+        check(connection.responseCode in 200..299) {
+            "Gagal membuka foto nota (HTTP ${connection.responseCode})."
+        }
+        connection.inputStream.use { input -> temp.outputStream().use { output -> input.copyTo(output) } }
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(temp.path, bounds)
+        check(bounds.outWidth > 0 && bounds.outHeight > 0) { "Format foto nota tidak dapat dibuka." }
+        var sample = 1
+        while (maxOf(bounds.outWidth, bounds.outHeight) / sample > 3000) sample *= 2
+        if (Build.VERSION.SDK_INT >= 28) {
+            return ImageDecoder.decodeBitmap(ImageDecoder.createSource(temp)) { decoder, _, _ -> decoder.setTargetSampleSize(sample) }
+        }
+        return BitmapFactory.decodeFile(temp.path, BitmapFactory.Options().apply { inSampleSize = sample })
+            ?: error("Format foto nota tidak dapat dibuka.")
+    } finally {
+        connection.disconnect()
+        temp.delete()
     }
 }
 

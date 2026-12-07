@@ -12,7 +12,9 @@ data class ExpenseItem(
     val receiptFileName: String? = "nota_baterai_03nov.jpg",
     val dateTimeFull: String = "03 November 2026 · 10.30 WIB",
     val picName: String = "Dimas Aditya",
-    val note: String = "Pengeluaran operasional panitia acara."
+    val note: String = "",
+    val receiptPath: String? = null,
+    val ownerId: String? = null
 )
 
 object SampleExpenseData {

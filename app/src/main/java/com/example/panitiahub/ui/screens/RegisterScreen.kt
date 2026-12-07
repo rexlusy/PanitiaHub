@@ -1,5 +1,12 @@
 package com.example.panitiahub.ui.screens
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
+import com.example.panitiahub.data.featureError
+import com.example.panitiahub.data.registerPanitia
+import com.example.panitiahub.ui.theme.TextDestructive
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -60,6 +67,11 @@ fun RegisterScreen(
     var division by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
 
+    val scope = rememberCoroutineScope()
+    var busy by remember { mutableStateOf(false) }
+    var errorMessage by remember { mutableStateOf<String?>(null) }
+    BackHandler(enabled = busy) {}
+
     val textFieldShape = RoundedCornerShape(14.dp)
     val customTextFieldColors = OutlinedTextFieldDefaults.colors(
         focusedContainerColor = Color(0xFFF9FAFC),
@@ -84,7 +96,7 @@ fun RegisterScreen(
                     )
                 },
                 navigationIcon = {
-                    IconButton(onClick = onBackClick) {
+                    IconButton(onClick = onBackClick, enabled = !busy) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
                             contentDescription = "Kembali",
@@ -105,7 +117,25 @@ fun RegisterScreen(
                     .padding(horizontal = 20.dp, vertical = 16.dp)
             ) {
                 Button(
-                    onClick = onRegisterSuccess,
+                    enabled = !busy && email.isNotBlank() && password.isNotEmpty() && name.isNotBlank(),
+                    onClick = {
+                        if (!busy) {
+                            busy = true
+                            errorMessage = null
+                            scope.launch {
+                                try {
+                                    registerPanitia(name, email, division, password)
+                                    onRegisterSuccess()
+                                } catch (e: CancellationException) {
+                                    throw e
+                                } catch (e: Exception) {
+                                    errorMessage = featureError(e)
+                                } finally {
+                                    busy = false
+                                }
+                            }
+                        }
+                    },
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(52.dp),
@@ -116,7 +146,7 @@ fun RegisterScreen(
                     )
                 ) {
                     Text(
-                        text = "Daftar Akun Panitia",
+                        text = if (busy) "Mendaftarkan…" else "Daftar Akun Panitia",
                         fontSize = 15.sp,
                         fontWeight = FontWeight.Bold
                     )
@@ -150,11 +180,17 @@ fun RegisterScreen(
 
             Spacer(modifier = Modifier.height(24.dp))
 
+            errorMessage?.let {
+                Text(text = it, color = TextDestructive)
+                Spacer(modifier = Modifier.height(12.dp))
+            }
+
             // Nama Lengkap
             Text(text = "Nama Lengkap", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = TextPrimary)
             Spacer(modifier = Modifier.height(6.dp))
             OutlinedTextField(
                 value = name,
+                enabled = !busy,
                 onValueChange = { name = it },
                 placeholder = { Text("Contoh: Dimas Aditya", fontSize = 14.sp, color = TextSecondary) },
                 modifier = Modifier.fillMaxWidth(),
@@ -170,6 +206,8 @@ fun RegisterScreen(
             Spacer(modifier = Modifier.height(6.dp))
             OutlinedTextField(
                 value = email,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+                enabled = !busy,
                 onValueChange = { email = it },
                 placeholder = { Text("nama@panitiahub.id", fontSize = 14.sp, color = TextSecondary) },
                 modifier = Modifier.fillMaxWidth(),
@@ -185,6 +223,7 @@ fun RegisterScreen(
             Spacer(modifier = Modifier.height(6.dp))
             OutlinedTextField(
                 value = division,
+                enabled = !busy,
                 onValueChange = { division = it },
                 placeholder = { Text("Contoh: Sie Acara / Sie Perlengkapan", fontSize = 14.sp, color = TextSecondary) },
                 modifier = Modifier.fillMaxWidth(),
@@ -200,6 +239,7 @@ fun RegisterScreen(
             Spacer(modifier = Modifier.height(6.dp))
             OutlinedTextField(
                 value = password,
+                enabled = !busy,
                 onValueChange = { password = it },
                 placeholder = { Text("Minimal 8 karakter", fontSize = 14.sp, color = TextSecondary) },
                 visualTransformation = PasswordVisualTransformation(),
@@ -220,7 +260,7 @@ fun RegisterScreen(
                 textAlign = TextAlign.Center,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clickable { onLoginClick() }
+                    .clickable(enabled = !busy) { onLoginClick() }
                     .padding(8.dp)
             )
 

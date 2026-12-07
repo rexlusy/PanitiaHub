@@ -1,5 +1,12 @@
 package com.example.panitiahub.ui.screens
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -53,9 +60,26 @@ import com.example.panitiahub.ui.theme.TextSecondary
 fun NoticeDetailScreen(
     notice: NoticeItem,
     onBackClick: () -> Unit,
+    onEdit: () -> Unit = {},
+    onDelete: () -> Unit = {},
+    saving: Boolean = false,
+    errorMessage: String? = null,
     modifier: Modifier = Modifier
 ) {
-    val isUrgent = notice.priority.equals("Mendesak", ignoreCase = true)
+    var confirmDelete by rememberSaveable(notice.id) { mutableStateOf(false) }
+    BackHandler(enabled = saving) {}
+    if (confirmDelete) {
+        AlertDialog(
+            onDismissRequest = { confirmDelete = false },
+            title = { Text("Hapus pengumuman?") },
+            text = { Text(notice.title) },
+            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Batal") } },
+            confirmButton = {
+                TextButton(onClick = { confirmDelete = false; onDelete() }) { Text("Hapus", color = TextDestructive) }
+            }
+        )
+    }
+    val isUrgent = notice.priority == "Darurat"
     val badgeBg = if (isUrgent) androidx.compose.ui.graphics.Color(0xFFFDE8E8) else BadgeOrangeBg
     val badgeText = if (isUrgent) TextDestructive else BadgeOrangeText
 
@@ -73,7 +97,7 @@ fun NoticeDetailScreen(
                     )
                 },
                 navigationIcon = {
-                    IconButton(onClick = onBackClick) {
+                    IconButton(onClick = onBackClick, enabled = !saving) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
                             contentDescription = "Kembali",
@@ -179,8 +203,17 @@ fun NoticeDetailScreen(
 
             Spacer(modifier = Modifier.height(24.dp))
 
+            errorMessage?.let { Text(it, color = TextDestructive, modifier = Modifier.padding(bottom = 8.dp)) }
+            OutlinedButton(onClick = onEdit, enabled = !saving, modifier = Modifier.fillMaxWidth()) {
+                Text("Ubah Pengumuman")
+            }
+            TextButton(onClick = { confirmDelete = true }, enabled = !saving, modifier = Modifier.fillMaxWidth()) {
+                Text(if (saving) "Menghapus…" else "Hapus Pengumuman", color = TextDestructive)
+            }
+
             OutlinedButton(
                 onClick = onBackClick,
+                enabled = !saving,
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(50.dp),

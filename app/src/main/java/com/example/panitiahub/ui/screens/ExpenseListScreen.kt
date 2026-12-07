@@ -64,11 +64,11 @@ import com.example.panitiahub.ui.theme.UnselectedTabText
 import java.text.NumberFormat
 import java.util.Locale
 
-fun formatRupiah(amount: Long): String {
-    val localeID = Locale("id", "ID")
+fun formatRupiah(amount: Number): String {
+    val localeID = Locale.forLanguageTag("id-ID")
     val format = NumberFormat.getCurrencyInstance(localeID)
     val result = format.format(amount)
-    return result.replace(",00", "").replace("Rp", "Rp")
+    return result.removeSuffix(",00")
 }
 
 @Composable
@@ -118,7 +118,9 @@ fun ExpenseListScreen(
     onExpenseClick: (ExpenseItem) -> Unit,
     onAddExpenseClick: () -> Unit,
     onNavigateRoute: (String) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    errorMessage: String? = null,
+    isLoading: Boolean = false
 ) {
     var selectedCategory by remember { mutableStateOf("Semua") }
 
@@ -130,8 +132,8 @@ fun ExpenseListScreen(
         expenses.filter { it.category.equals(selectedCategory, ignoreCase = true) }
     }
 
-    val totalAmount = expenses.sumOf { it.amount }
-    val formattedTotal = formatRupiah(if (totalAmount > 0) totalAmount else SampleExpenseData.totalExpense)
+    val totalAmount = expenses.sumOf { it.amount.toBigInteger() }
+    val formattedTotal = formatRupiah(totalAmount)
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
@@ -166,6 +168,8 @@ fun ExpenseListScreen(
         ) {
             Spacer(modifier = Modifier.height(20.dp))
 
+            errorMessage?.let { Text(it, color = TextDestructive) }
+            if (isLoading) Text("Memuat pengeluaran…", color = TextSecondary)
             // Title Header
             Text(
                 text = "Kas & Bukti Belanja",
@@ -178,7 +182,7 @@ fun ExpenseListScreen(
 
             // Subtitle
             Text(
-                text = "Semua transaksi tim, tercatat transparan.",
+                text = "Riwayat pengeluaran yang dapat diakses akun Anda.",
                 fontSize = 14.sp,
                 color = TextSecondary
             )
@@ -233,32 +237,6 @@ fun ExpenseListScreen(
                         )
                     }
 
-                    Spacer(modifier = Modifier.height(14.dp))
-
-                    // Progress Bar
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(6.dp)
-                            .clip(CircleShape)
-                            .background(Color.White.copy(alpha = 0.25f))
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth(0.77f)
-                                .height(6.dp)
-                                .clip(CircleShape)
-                                .background(Color.White)
-                        )
-                    }
-
-                    Spacer(modifier = Modifier.height(12.dp))
-
-                    Text(
-                        text = "Sisa anggaran Rp1.150.000",
-                        fontSize = 13.sp,
-                        color = Color.White.copy(alpha = 0.9f)
-                    )
                 }
             }
 

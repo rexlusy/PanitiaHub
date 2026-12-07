@@ -1,5 +1,6 @@
 package com.example.panitiahub.ui.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -30,17 +31,31 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.panitiahub.data.LogisticsItem
+import com.example.panitiahub.data.repository.LoanDraft
+import com.example.panitiahub.data.featureError
+import com.example.panitiahub.ui.viewmodel.LogisticsViewModel
+import kotlinx.coroutines.CancellationException
+import java.time.Instant
+import java.time.LocalDateTime
+import java.time.OffsetDateTime
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.format.DateTimeParseException
+import java.time.format.ResolverStyle
+import java.util.Locale
+import java.util.UUID
 import com.example.panitiahub.ui.components.WarningAlertBox
 import com.example.panitiahub.ui.theme.AppBackground
 import com.example.panitiahub.ui.theme.PanitiaHubTheme
@@ -48,18 +63,75 @@ import com.example.panitiahub.ui.theme.PrimaryBlue
 import com.example.panitiahub.ui.theme.TextPrimary
 import com.example.panitiahub.ui.theme.TextSecondary
 
+private val loanDateFormat = DateTimeFormatter.ofPattern("dd/MM/uuuu HH:mm", Locale.ROOT)
+    .withResolverStyle(ResolverStyle.STRICT)
+
+@Composable
+fun BorrowFormScreen(viewModel: LogisticsViewModel, onBackClick: () -> Unit, editId: String? = null) {
+    val owner = rememberSaveable { UUID.randomUUID().toString() }
+    val error = logisticsFeedback(viewModel, owner, onBackClick)
+    var original by remember(editId) { mutableStateOf<LoanDraft?>(null) }
+    var readError by remember(editId) { mutableStateOf<String?>(null) }
+    LaunchedEffect(editId, viewModel) {
+        if (editId != null) {
+            try {
+                original = viewModel.loadDraft(editId)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                readError = featureError(e)
+            }
+        }
+    }
+    if (editId != null && original == null) {
+        Column(Modifier.fillMaxSize().padding(24.dp)) {
+            Text(readError ?: "Memuat peminjaman…")
+            Button(onClick = onBackClick) { Text("Kembali") }
+        }
+        return
+    }
+    BorrowFormScreen(
+        draftId = editId ?: owner,
+        original = original,
+        onBackClick = onBackClick,
+        onSubmit = { draft ->
+            if (editId == null) viewModel.addLogistics(draft) else viewModel.updateLogistics(draft, owner)
+        },
+        isSaving = viewModel.isSaving,
+        error = error
+    )
+}
+
+private fun displayLoanTime(timestamp: String): String =
+    OffsetDateTime.parse(timestamp).atZoneSameInstant(ZoneId.systemDefault()).format(loanDateFormat)
+
+private fun parseLoanTime(value: String, original: String?): Instant {
+    if (original != null && value == displayLoanTime(original)) return OffsetDateTime.parse(original).toInstant()
+    return LocalDateTime.parse(value, loanDateFormat).atZone(ZoneId.systemDefault()).toInstant()
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun BorrowFormScreen(
+private fun BorrowFormScreen(
+    draftId: String,
     onBackClick: () -> Unit,
-    onSubmit: (LogisticsItem) -> Unit,
+    onSubmit: (LoanDraft) -> Unit,
+    original: LoanDraft? = null,
+    isSaving: Boolean = false,
+    error: String? = null,
     modifier: Modifier = Modifier
 ) {
-    var selectedItemName by remember { mutableStateOf("") }
-    var itemQuantity by remember { mutableStateOf("1") }
-    var borrowerName by remember { mutableStateOf("") }
-    var selectedDivision by remember { mutableStateOf("") }
-    var borrowDateTime by remember { mutableStateOf("03 November 2026 · 08.15") }
+    BackHandler(enabled = isSaving) {}
+    var selectedItemName by rememberSaveable { mutableStateOf(original?.name.orEmpty()) }
+    var itemQuantity by rememberSaveable { mutableStateOf(original?.quantity?.toString() ?: "1") }
+    var borrowerName by rememberSaveable { mutableStateOf(original?.borrowerName.orEmpty()) }
+    var selectedDivision by rememberSaveable { mutableStateOf(original?.division.orEmpty()) }
+    var borrowDateTime by rememberSaveable {
+        mutableStateOf(original?.borrowedAt?.let(::displayLoanTime) ?: LocalDateTime.now().format(loanDateFormat))
+    }
+    var dueDateTime by rememberSaveable { mutableStateOf(original?.dueAt?.let(::displayLoanTime).orEmpty()) }
+    var contactNumber by rememberSaveable { mutableStateOf(original?.contactNumber.orEmpty()) }
+    var validationError by rememberSaveable { mutableStateOf<String?>(null) }
 
     var isItemDropdownExpanded by remember { mutableStateOf(false) }
     var isDivisionDropdownExpanded by remember { mutableStateOf(false) }
@@ -100,14 +172,14 @@ fun BorrowFormScreen(
             TopAppBar(
                 title = {
                     Text(
-                        text = "Form Pinjam Logistik",
+                        text = if (original == null) "Form Pinjam Logistik" else "Ubah Peminjaman",
                         fontSize = 18.sp,
                         fontWeight = FontWeight.Bold,
                         color = TextPrimary
                     )
                 },
                 navigationIcon = {
-                    IconButton(onClick = onBackClick) {
+                    IconButton(onClick = onBackClick, enabled = !isSaving) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
                             contentDescription = "Kembali",
@@ -121,39 +193,53 @@ fun BorrowFormScreen(
             )
         },
         bottomBar = {
-            Box(
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(AppBackground)
                     .padding(horizontal = 20.dp, vertical = 16.dp)
             ) {
+                (validationError ?: error)?.let {
+                    Text(it, color = androidx.compose.material3.MaterialTheme.colorScheme.error)
+                    Spacer(Modifier.height(6.dp))
+                }
                 Button(
+                    enabled = !isSaving,
                     onClick = {
-                        val nameToUse = selectedItemName.ifEmpty { "HT Motorola 04" }
-                        val codeToUse = itemOptions.find { it.first == nameToUse }?.second ?: "HT-004"
-                        val borrowerToUse = borrowerName.ifEmpty { "Dimas Aditya" }
-                        val divisionToUse = selectedDivision.ifEmpty { "Sie Acara" }
-                        val qtyToUse = itemQuantity.toIntOrNull() ?: 1
-
-                        val iconTypeToUse = when {
-                            nameToUse.contains("Kabel", ignoreCase = true) -> "KABEL"
-                            nameToUse.contains("Pointer", ignoreCase = true) -> "POINTER"
-                            else -> "HT"
+                        val quantity = itemQuantity.trim().toIntOrNull()
+                        val code = if (original?.name == selectedItemName) original.code
+                            else itemOptions.firstOrNull { it.first == selectedItemName }?.second
+                        validationError = when {
+                            selectedItemName.isBlank() -> "Pilih barang yang akan dipinjam."
+                            quantity == null || quantity <= 0 -> "Jumlah unit harus berupa bilangan bulat lebih dari nol."
+                            borrowerName.isBlank() -> "Isi nama peminjam."
+                            selectedDivision.isBlank() -> "Pilih divisi peminjam."
+                            else -> null
                         }
-
-                        val newItem = LogisticsItem(
-                            name = nameToUse,
-                            code = codeToUse,
-                            quantity = qtyToUse,
-                            borrowerName = borrowerToUse,
-                            division = divisionToUse,
-                            contactNumber = "0812 3456 7890",
-                            borrowDateTime = if (borrowDateTime.endsWith("WIB")) borrowDateTime else "$borrowDateTime WIB",
-                            returnDateTime = "06 November 2026 · 18.00 WIB",
-                            isReturned = false,
-                            iconType = iconTypeToUse
-                        )
-                        onSubmit(newItem)
+                        if (validationError != null || quantity == null) return@Button
+                        try {
+                            val borrowed = parseLoanTime(borrowDateTime.trim(), original?.borrowedAt)
+                            val due = dueDateTime.trim().takeIf { it.isNotEmpty() }?.let {
+                                parseLoanTime(it, original?.dueAt)
+                            }
+                            if (due != null && due < borrowed) {
+                                validationError = "Rencana pengembalian harus pada atau setelah waktu pinjam."
+                                return@Button
+                            }
+                            onSubmit(LoanDraft(
+                                id = draftId,
+                                name = selectedItemName,
+                                code = code,
+                                borrowerName = borrowerName.trim(),
+                                division = selectedDivision,
+                                quantity = quantity,
+                                contactNumber = contactNumber.trim().ifEmpty { null },
+                                borrowedAt = borrowed.toString(),
+                                dueAt = due?.toString()
+                            ))
+                        } catch (e: DateTimeParseException) {
+                            validationError = "Isi tanggal dan jam dengan format DD/MM/YYYY HH:mm."
+                        }
                     },
                     modifier = Modifier
                         .fillMaxWidth()
@@ -165,7 +251,7 @@ fun BorrowFormScreen(
                     )
                 ) {
                     Text(
-                        text = "Simpan & Konfirmasi Peminjaman",
+                        text = if (isSaving) "Menyimpan…" else if (original != null) "Simpan Perubahan" else "Simpan & Konfirmasi Peminjaman",
                         fontSize = 15.sp,
                         fontWeight = FontWeight.Bold
                     )
@@ -364,6 +450,7 @@ fun BorrowFormScreen(
             )
             Spacer(modifier = Modifier.height(6.dp))
             OutlinedTextField(
+                supportingText = { Text("DD/MM/YYYY HH:mm · waktu perangkat") },
                 value = borrowDateTime,
                 onValueChange = { borrowDateTime = it },
                 trailingIcon = {
@@ -381,6 +468,28 @@ fun BorrowFormScreen(
 
             Spacer(modifier = Modifier.height(24.dp))
 
+            OutlinedTextField(
+                value = dueDateTime,
+                onValueChange = { dueDateTime = it },
+                label = { Text("Rencana pengembalian (opsional)") },
+                supportingText = { Text("DD/MM/YYYY HH:mm · waktu perangkat") },
+                modifier = Modifier.fillMaxWidth(),
+                shape = textFieldShape,
+                colors = customTextFieldColors,
+                singleLine = true
+            )
+            Spacer(modifier = Modifier.height(16.dp))
+            OutlinedTextField(
+                value = contactNumber,
+                onValueChange = { contactNumber = it },
+                label = { Text("Nomor kontak (opsional)") },
+                modifier = Modifier.fillMaxWidth(),
+                shape = textFieldShape,
+                colors = customTextFieldColors,
+                singleLine = true
+            )
+            Spacer(modifier = Modifier.height(24.dp))
+
             // Warning Alert Box
             WarningAlertBox(
                 message = "Cek kondisi barang bersama peminjam sebelum diserahkan."
@@ -396,6 +505,7 @@ fun BorrowFormScreen(
 fun BorrowFormScreenPreview() {
     PanitiaHubTheme {
         BorrowFormScreen(
+            draftId = "preview",
             onBackClick = {},
             onSubmit = {}
         )

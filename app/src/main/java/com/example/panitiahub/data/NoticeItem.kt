@@ -1,15 +1,24 @@
 package com.example.panitiahub.data
 
-import java.util.UUID
+val noticePriorities = listOf("Normal", "Penting", "Darurat")
+
+data class NoticeDraft(
+    val id: String,
+    val title: String,
+    val content: String,
+    val priority: String,
+    val senderName: String,
+    val senderRole: String
+)
 
 data class NoticeItem(
-    val id: String = UUID.randomUUID().toString(),
+    val id: String,
     val title: String,
     val content: String,
     val senderName: String,
     val senderRole: String,
     val timeAgo: String,
-    val priority: String = "Penting"
+    val priority: String
 )
 
 object SampleNoticeData {
@@ -21,7 +30,7 @@ object SampleNoticeData {
             senderName = "Ketua Panitia",
             senderRole = "Bagas Pratama",
             timeAgo = "10 menit yang lalu",
-            priority = "Mendesak"
+            priority = "Darurat"
         ),
         NoticeItem(
             id = "2",
@@ -30,7 +39,7 @@ object SampleNoticeData {
             senderName = "Sie Konsumsi",
             senderRole = "Siti Aisyah",
             timeAgo = "1 jam yang lalu",
-            priority = "Informasi"
+            priority = "Normal"
         ),
         NoticeItem(
             id = "3",

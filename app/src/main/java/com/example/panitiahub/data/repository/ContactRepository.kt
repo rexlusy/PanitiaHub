@@ -1,5 +1,6 @@
 package com.example.panitiahub.data.repository
 
+import android.util.Log
 import com.example.panitiahub.data.ContactItem
 import com.example.panitiahub.data.SampleContactData
 import com.example.panitiahub.data.remote.ContactDto
@@ -23,7 +24,7 @@ class ContactRepository {
                 SampleContactData.initialContacts
             }
         } catch (e: Exception) {
-            e.printStackTrace()
+            Log.w("ContactRepository", "Permintaan kontak gagal (${e.javaClass.simpleName}).")
             SampleContactData.initialContacts
         }
     }
@@ -34,7 +35,7 @@ class ContactRepository {
             client.from("event_contacts").insert(dto)
             true
         } catch (e: Exception) {
-            e.printStackTrace()
+            Log.w("ContactRepository", "Permintaan kontak gagal (${e.javaClass.simpleName}).")
             false
         }
     }
@@ -49,7 +50,7 @@ class ContactRepository {
             }
             true
         } catch (e: Exception) {
-            e.printStackTrace()
+            Log.w("ContactRepository", "Permintaan kontak gagal (${e.javaClass.simpleName}).")
             false
         }
     }
@@ -63,7 +64,7 @@ class ContactRepository {
             }
             true
         } catch (e: Exception) {
-            e.printStackTrace()
+            Log.w("ContactRepository", "Permintaan kontak gagal (${e.javaClass.simpleName}).")
             false
         }
     }
