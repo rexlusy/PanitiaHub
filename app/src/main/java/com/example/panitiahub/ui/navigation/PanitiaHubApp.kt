@@ -37,8 +37,8 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.example.panitiahub.data.ContactItem
+import com.example.panitiahub.data.LogisticsItem
 import com.example.panitiahub.data.SampleContactData
-import com.example.panitiahub.data.SampleTaskData
 import com.example.panitiahub.ui.screens.BorrowFormScreen
 import com.example.panitiahub.ui.screens.ContactDetailScreen
 import com.example.panitiahub.ui.screens.ContactFormScreen
@@ -55,6 +55,7 @@ import com.example.panitiahub.ui.screens.NoticeBoardScreen
 import com.example.panitiahub.ui.screens.NoticeDetailScreen
 import com.example.panitiahub.ui.screens.NoticeFormScreen
 import com.example.panitiahub.ui.screens.OnboardingScreen
+import com.example.panitiahub.ui.screens.ProfileScreen
 import com.example.panitiahub.ui.screens.RegisterScreen
 import com.example.panitiahub.ui.screens.TaskDetailScreen
 import com.example.panitiahub.ui.screens.TaskFormScreen
@@ -63,6 +64,7 @@ import com.example.panitiahub.ui.viewmodel.AnnouncementViewModel
 import com.example.panitiahub.ui.viewmodel.ContactViewModel
 import com.example.panitiahub.ui.viewmodel.ExpenseViewModel
 import com.example.panitiahub.ui.viewmodel.LogisticsViewModel
+import com.example.panitiahub.ui.viewmodel.TaskViewModel
 
 sealed class Screen(val route: String) {
     // Auth & Onboarding flow
@@ -70,6 +72,7 @@ sealed class Screen(val route: String) {
     data object EventCodeGate : Screen("event_code_gate")
     data object Login : Screen("login")
     data object Register : Screen("register")
+    data object Profile : Screen("profile")
 
     // Home Dashboard Hub
     data object HomeDashboard : Screen("home_dashboard")
@@ -111,7 +114,7 @@ sealed class Screen(val route: String) {
 }
 
 @Composable
-fun LogisticsApp() {
+fun PanitiaHubApp() {
     val status by supabase.auth.sessionStatus.collectAsState()
     if (status is SessionStatus.Initializing) {
         Column(Modifier.fillMaxSize(), Arrangement.Center, Alignment.CenterHorizontally) {
@@ -153,7 +156,8 @@ private fun PanitiaNavigation(account: PanitiaAccount?, generation: Int, onSessi
     val announcementViewModel: AnnouncementViewModel = viewModel(key = "announcements-${account?.id}-$generation")
     val noticeList by announcementViewModel.announcements.collectAsState()
 
-    var taskList by remember { mutableStateOf(SampleTaskData.initialTasks) }
+    val taskViewModel: TaskViewModel = viewModel(key = "tasks-${account?.id}-$generation")
+    val taskList by taskViewModel.tasks.collectAsState()
 
     NavHost(
         navController = navController,
@@ -221,26 +225,25 @@ private fun PanitiaNavigation(account: PanitiaAccount?, generation: Int, onSessi
 
         // --- HOME DASHBOARD HUB ---
         composable(Screen.HomeDashboard.route) {
+            val borrowedCount = logisticsViewModel.items.count { !it.isReturned }
+            val totalExpense = expenseList.sumOf { it.amount }
+            val completedTasks = taskList.count { it.isCompleted }
+            val totalTasks = taskList.size
+            val noticeCount = noticeList.size
+
             HomeScreen(
+                borrowedCount = borrowedCount,
+                totalExpenseAmount = totalExpense,
+                completedTaskCount = completedTasks,
+                totalTaskCount = totalTasks,
+                noticeCount = noticeCount,
                 accountName = account?.name,
                 accountRole = account?.role,
                 onAccountClick = {
                     if (account == null) {
                         navController.navigate(Screen.Login.route) { launchSingleTop = true }
-                    } else if (!signingOut) {
-                        signingOut = true
-                        scope.launch {
-                            try {
-                                supabase.auth.signOut()
-                                onSessionChanged()
-                            } catch (e: CancellationException) {
-                                throw e
-                            } catch (e: Exception) {
-                                Toast.makeText(context, featureError(e), Toast.LENGTH_LONG).show()
-                            } finally {
-                                signingOut = false
-                            }
-                        }
+                    } else {
+                        navController.navigate(Screen.Profile.route)
                     }
                 },
                 onNavigateRoute = { route -> navigateBottomBar(navController, route) },
@@ -254,6 +257,34 @@ private fun PanitiaNavigation(account: PanitiaAccount?, generation: Int, onSessi
                     }
                 }
             )
+        }
+
+        composable(Screen.Profile.route) {
+            if (account == null) {
+                LaunchedEffect(Unit) { navController.navigate(Screen.Login.route) }
+            } else {
+                ProfileScreen(
+                    account = account,
+                    onBackClick = { navController.popBackStack() },
+                    onSignOut = {
+                        if (!signingOut) {
+                            signingOut = true
+                            scope.launch {
+                                try {
+                                    supabase.auth.signOut()
+                                    onSessionChanged()
+                                } catch (e: CancellationException) {
+                                    throw e
+                                } catch (e: Exception) {
+                                    Toast.makeText(context, featureError(e), Toast.LENGTH_LONG).show()
+                                } finally {
+                                    signingOut = false
+                                }
+                            }
+                        }
+                    }
+                )
+            }
         }
 
         // --- MODUL 1: Contacts ---
@@ -428,20 +459,23 @@ private fun PanitiaNavigation(account: PanitiaAccount?, generation: Int, onSessi
 
         // --- MODUL 4: Tasks ---
         composable(Screen.TaskList.route) {
+            val taskError by taskViewModel.errorMessage.collectAsState()
             TaskListScreen(
                 tasks = taskList,
                 onTaskClick = { task ->
                     navController.navigate(Screen.TaskDetail.createRoute(task.id))
                 },
-                onToggleTaskCompleted = { task ->
-                    taskList = taskList.map {
-                        if (it.id == task.id) task.copy(isCompleted = !task.isCompleted) else task
-                    }
-                },
+                onToggleTaskCompleted = taskViewModel::toggleTask,
                 onAddTaskClick = {
+                    taskViewModel.clearError()
                     navController.navigate(Screen.TaskForm.route)
                 },
-                onNavigateRoute = { route -> navigateBottomBar(navController, route) }
+                onNavigateRoute = { route -> navigateBottomBar(navController, route) },
+                isLoading = taskViewModel.isLoading.collectAsState().value,
+                isSaving = taskViewModel.isSaving.collectAsState().value,
+                errorMessage = taskError,
+                onRetry = taskViewModel::loadTasks,
+                currentUserName = account?.name ?: "Panitia"
             )
         }
 
@@ -450,24 +484,40 @@ private fun PanitiaNavigation(account: PanitiaAccount?, generation: Int, onSessi
             arguments = listOf(navArgument("taskId") { type = NavType.StringType })
         ) { backStackEntry ->
             val taskId = backStackEntry.arguments?.getString("taskId") ?: ""
-            val task = taskList.find { it.id == taskId } ?: taskList.firstOrNull() ?: SampleTaskData.initialTasks[0]
-
-            TaskDetailScreen(
-                task = task,
-                onBackClick = { navController.popBackStack() },
-                onToggleCompleted = {
-                    taskList = taskList.map {
-                        if (it.id == task.id) task.copy(isCompleted = !task.isCompleted) else task
-                    }
-                },
-                onDeleteClick = {
-                    taskList = taskList.filterNot { it.id == task.id }
+            val deletedTaskId by taskViewModel.deletedTaskId.collectAsState()
+            LaunchedEffect(deletedTaskId, taskId) {
+                if (deletedTaskId == taskId && taskViewModel.consumeDeletedTask(taskId)) {
                     navController.popBackStack()
                 }
-            )
+            }
+            val task = taskList.find { it.id == taskId }
+
+            if (task == null) {
+                LaunchedEffect(taskId) { taskViewModel.loadTasks() }
+                RecordStatus(taskViewModel.isLoading.collectAsState().value, taskViewModel.errorMessage.collectAsState().value) {
+                    navController.popBackStack()
+                }
+            } else {
+                TaskDetailScreen(
+                    task = task,
+                    isSaving = taskViewModel.isSaving.collectAsState().value,
+                    errorMessage = taskViewModel.errorMessage.collectAsState().value,
+                    onBackClick = { navController.popBackStack() },
+                    onToggleCompleted = { taskViewModel.toggleTask(task) },
+                    onDeleteClick = { taskViewModel.deleteTask(task.id) }
+                )
+            }
         }
 
         composable(Screen.TaskForm.route) {
+            val savedTaskId by taskViewModel.savedTaskId.collectAsState()
+            val formTaskId = rememberSaveable { UUID.randomUUID().toString() }
+            LaunchedEffect(savedTaskId, formTaskId) {
+                if (savedTaskId == formTaskId && taskViewModel.consumeSavedTask(formTaskId)) {
+                    Toast.makeText(context, "Tugas tersimpan.", Toast.LENGTH_SHORT).show()
+                    navController.popBackStack()
+                }
+            }
             val committeeMembers = contactList
                 .filter { it.contactType == "Panitia Pelaksana" }
                 .map { it.name }
@@ -479,6 +529,8 @@ private fun PanitiaNavigation(account: PanitiaAccount?, generation: Int, onSessi
                 .distinct()
 
             TaskFormScreen(
+                isSaving = taskViewModel.isSaving.collectAsState().value,
+                errorMessage = taskViewModel.errorMessage.collectAsState().value,
                 onBackClick = { navController.popBackStack() },
                 availableCommitteeMembers = committeeMembers.ifEmpty {
                     listOf("Dimas Aditya", "Nadia Putri", "Hania Putri", "Rizky Ramadhan")
@@ -486,10 +538,7 @@ private fun PanitiaNavigation(account: PanitiaAccount?, generation: Int, onSessi
                 availableDivisions = committeeDivisions.ifEmpty {
                     listOf("Sie Acara", "Sie Perlengkapan", "Sie Keamanan", "Sie Konsumsi", "Sie Humas")
                 },
-                onSubmit = { newTask ->
-                    taskList = listOf(newTask) + taskList
-                    navController.popBackStack()
-                }
+                onSubmit = { newTask -> taskViewModel.saveTask(newTask.copy(id = formTaskId)) }
             )
         }
 
@@ -561,6 +610,8 @@ private fun PanitiaNavigation(account: PanitiaAccount?, generation: Int, onSessi
                 errorMessage = announcementViewModel.saveError.collectAsState().value,
                 onSubmit = { draft -> announcementViewModel.saveAnnouncement(draft, editId) },
                 publishedId = announcementViewModel.publishedId.collectAsState().value,
+                activeSenderName = account?.name.orEmpty(),
+                activeSenderRole = account?.role.orEmpty(),
                 onPublished = { id ->
                     if (navController.currentBackStackEntry == entry && announcementViewModel.consumePublished(id)) {
                         Toast.makeText(context, if (editId == null) "Pengumuman berhasil diterbitkan." else "Perubahan tersimpan.", Toast.LENGTH_SHORT).show()

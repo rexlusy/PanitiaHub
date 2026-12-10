@@ -50,9 +50,22 @@ import com.example.panitiahub.ui.theme.PrimaryBlueLight
 import com.example.panitiahub.ui.theme.TextDestructive
 import com.example.panitiahub.ui.theme.TextPrimary
 import com.example.panitiahub.ui.theme.TextSecondary
+import java.text.NumberFormat
+import java.util.Locale
+
+private fun formatRupiahShort(amount: Long): String {
+    val localeID = Locale.forLanguageTag("id-ID")
+    val format = NumberFormat.getCurrencyInstance(localeID)
+    return format.format(amount).replace(",00", "")
+}
 
 @Composable
 fun HomeScreen(
+    borrowedCount: Int = 0,
+    totalExpenseAmount: Long = 0L,
+    completedTaskCount: Int = 0,
+    totalTaskCount: Int = 0,
+    noticeCount: Int = 0,
     onNavigateRoute: (String) -> Unit,
     onNavigateModule: (String) -> Unit,
     modifier: Modifier = Modifier,
@@ -128,8 +141,13 @@ fun HomeScreen(
                     Text(
                         text = if (accountName == null) "Masuk" else "Keluar",
                         color = Color.White,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.clickable(onClick = onAccountClick).padding(8.dp)
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(Color.White.copy(alpha = 0.25f))
+                            .clickable { onAccountClick() }
+                            .padding(horizontal = 12.dp, vertical = 6.dp)
                     )
                 }
             }
@@ -146,7 +164,7 @@ fun HomeScreen(
 
             Spacer(modifier = Modifier.height(12.dp))
 
-            // 4 Summary Widgets Grid
+            // 4 Summary Widgets Grid (Dynamic Counts!)
             Column(
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
@@ -156,7 +174,7 @@ fun HomeScreen(
                 ) {
                     SummaryWidgetCard(
                         title = "Logistik Dipinjam",
-                        value = "8 Alat",
+                        value = "$borrowedCount Alat",
                         icon = Icons.Outlined.Inventory2,
                         color = BadgeOrangeBg,
                         textColor = BadgeOrangeText,
@@ -165,7 +183,7 @@ fun HomeScreen(
                     )
                     SummaryWidgetCard(
                         title = "Kas Terpakai",
-                        value = "Rp3.850.000",
+                        value = formatRupiahShort(totalExpenseAmount),
                         icon = Icons.Outlined.AccountBalanceWallet,
                         color = PrimaryBlueLight,
                         textColor = PrimaryBlue,
@@ -180,7 +198,7 @@ fun HomeScreen(
                 ) {
                     SummaryWidgetCard(
                         title = "Tugas Selesai",
-                        value = "2 / 5 Selesai",
+                        value = "$completedTaskCount / $totalTaskCount Selesai",
                         icon = Icons.AutoMirrored.Outlined.Assignment,
                         color = Color(0xFFE6F4EA),
                         textColor = Color(0xFF0F9D58),
@@ -189,7 +207,7 @@ fun HomeScreen(
                     )
                     SummaryWidgetCard(
                         title = "Siaran Terbaru",
-                        value = "3 Pengumuman",
+                        value = "$noticeCount Pengumuman",
                         icon = Icons.Outlined.Campaign,
                         color = Color(0xFFFDE8E8),
                         textColor = TextDestructive,
@@ -370,6 +388,11 @@ private fun QuickActionRow(
 fun HomeScreenPreview() {
     PanitiaHubTheme {
         HomeScreen(
+            borrowedCount = 2,
+            totalExpenseAmount = 3850000L,
+            completedTaskCount = 2,
+            totalTaskCount = 5,
+            noticeCount = 3,
             onNavigateRoute = {},
             onNavigateModule = {}
         )

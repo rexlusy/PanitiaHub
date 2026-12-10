@@ -66,6 +66,8 @@ fun NoticeFormScreen(
     errorMessage: String? = null,
     publishedId: String? = null,
     onPublished: (String) -> Unit = {},
+    activeSenderName: String = "",
+    activeSenderRole: String = "",
     modifier: Modifier = Modifier
 ) {
     val draftId = rememberSaveable(initialItem?.id) { UUID.randomUUID().toString() }
@@ -78,8 +80,12 @@ fun NoticeFormScreen(
     var title by rememberSaveable(draftId) { mutableStateOf(initialItem?.title.orEmpty()) }
     var content by rememberSaveable(draftId) { mutableStateOf(initialItem?.content.orEmpty()) }
     var selectedPriority by rememberSaveable(draftId) { mutableStateOf(initialItem?.priority ?: "Normal") }
-    var senderName by rememberSaveable(draftId) { mutableStateOf(initialItem?.senderName.orEmpty()) }
-    var senderRole by rememberSaveable(draftId) { mutableStateOf(initialItem?.senderRole.orEmpty()) }
+    var senderName by rememberSaveable(draftId) {
+        mutableStateOf(activeSenderName.ifBlank { initialItem?.senderName.orEmpty() })
+    }
+    var senderRole by rememberSaveable(draftId) {
+        mutableStateOf(activeSenderRole.ifBlank { initialItem?.senderRole.orEmpty() })
+    }
 
     var isPriorityDropdownExpanded by remember { mutableStateOf(false) }
 
@@ -165,9 +171,10 @@ fun NoticeFormScreen(
 
             OutlinedTextField(
                 value = senderName,
-                onValueChange = { senderName = it },
+                onValueChange = { if (activeSenderName.isBlank()) senderName = it },
                 label = { Text("Nama pengirim") },
                 enabled = !isSaving,
+                readOnly = activeSenderName.isNotBlank(),
                 singleLine = true,
                 shape = textFieldShape,
                 colors = customTextFieldColors,
@@ -176,9 +183,10 @@ fun NoticeFormScreen(
             Spacer(modifier = Modifier.height(12.dp))
             OutlinedTextField(
                 value = senderRole,
-                onValueChange = { senderRole = it },
+                onValueChange = { if (activeSenderRole.isBlank()) senderRole = it },
                 label = { Text("Jabatan atau divisi pengirim") },
                 enabled = !isSaving,
+                readOnly = activeSenderRole.isNotBlank(),
                 singleLine = true,
                 shape = textFieldShape,
                 colors = customTextFieldColors,

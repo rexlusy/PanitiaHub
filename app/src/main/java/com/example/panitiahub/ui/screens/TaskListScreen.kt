@@ -69,6 +69,10 @@ fun TaskListScreen(
     onAddTaskClick: () -> Unit,
     onNavigateRoute: (String) -> Unit,
     currentUserName: String = "Dimas Aditya",
+    isLoading: Boolean = false,
+    isSaving: Boolean = false,
+    errorMessage: String? = null,
+    onRetry: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var selectedFilter by remember { mutableStateOf(TaskFilterOption.ALL) }
@@ -134,6 +138,19 @@ fun TaskListScreen(
                 fontSize = 13.sp,
                 color = TextSecondary
             )
+
+            if (errorMessage != null) {
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = "$errorMessage  Ketuk untuk mencoba lagi.",
+                    color = Color(0xFFB3261E),
+                    fontSize = 12.sp,
+                    modifier = Modifier.clickable { onRetry() }
+                )
+            } else if (isSaving) {
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(text = "Menyimpan perubahan…", color = TextSecondary, fontSize = 12.sp)
+            }
 
             Spacer(modifier = Modifier.height(18.dp))
 
@@ -237,7 +254,14 @@ fun TaskListScreen(
             Spacer(modifier = Modifier.height(16.dp))
 
             // Task Items List
-            if (filteredTasks.isEmpty()) {
+            if (isLoading && tasks.isEmpty()) {
+                Box(
+                    modifier = Modifier.fillMaxWidth().weight(1f),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(text = "Memuat tugas dari Supabase…", color = TextSecondary)
+                }
+            } else if (filteredTasks.isEmpty()) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()

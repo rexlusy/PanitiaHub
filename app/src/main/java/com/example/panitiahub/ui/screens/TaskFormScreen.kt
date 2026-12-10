@@ -58,6 +58,8 @@ fun TaskFormScreen(
     onSubmit: (TaskItem) -> Unit,
     availableCommitteeMembers: List<String> = listOf("Dimas Aditya", "Nadia Putri", "Hania Putri", "Rizky Ramadhan"),
     availableDivisions: List<String> = listOf("Sie Acara", "Sie Perlengkapan", "Sie Keamanan", "Sie Konsumsi", "Sie Humas"),
+    isSaving: Boolean = false,
+    errorMessage: String? = null,
     modifier: Modifier = Modifier
 ) {
     var title by remember { mutableStateOf("") }
@@ -117,6 +119,7 @@ fun TaskFormScreen(
                     .padding(horizontal = 20.dp, vertical = 16.dp)
             ) {
                 Button(
+                    enabled = !isSaving,
                     onClick = {
                         val titleToUse = title.ifEmpty { "Tugas Baru" }
                         val divToUse = selectedDivision.ifEmpty { "Sie Acara" }
@@ -147,7 +150,7 @@ fun TaskFormScreen(
                     )
                 ) {
                     Text(
-                        text = "Simpan Tugas",
+                        text = if (isSaving) "Menyimpan…" else "Simpan Tugas",
                         fontSize = 15.sp,
                         fontWeight = FontWeight.Bold
                     )
@@ -162,6 +165,10 @@ fun TaskFormScreen(
                 .padding(horizontal = 20.dp)
                 .verticalScroll(rememberScrollState())
         ) {
+            errorMessage?.let {
+                Text(text = it, color = Color(0xFFB3261E), fontSize = 12.sp)
+                Spacer(modifier = Modifier.height(12.dp))
+            }
             Spacer(modifier = Modifier.height(8.dp))
 
             Text(

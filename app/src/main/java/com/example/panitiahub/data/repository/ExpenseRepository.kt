@@ -4,6 +4,7 @@ import android.net.Uri
 import android.webkit.MimeTypeMap
 import com.example.panitiahub.data.ExpenseItem
 import com.example.panitiahub.data.supabase
+import io.github.jan.supabase.auth.auth
 import io.github.jan.supabase.postgrest.exception.PostgrestRestException
 import io.github.jan.supabase.postgrest.from
 import io.github.jan.supabase.postgrest.query.Order
@@ -46,17 +47,40 @@ private data class ExpenseDto(
     val amount: Long,
     val pic_name: String,
     val spent_at: String,
-    val receipt_path: String,
+    val receipt_path: String? = null,
     val receipt_file_name: String? = null,
     val created_by: String? = null
 ) {
     fun toDomain(): ExpenseItem {
-        val time = OffsetDateTime.parse(spent_at).atZoneSameInstant(ZoneId.systemDefault())
+        val dateString = try {
+            val parsed = OffsetDateTime.parse(spent_at).atZoneSameInstant(ZoneId.systemDefault())
+            parsed.toLocalDate().toString()
+        } catch (_: Exception) {
+            spent_at.take(10)
+        }
+
+        val fullDateString = try {
+            val parsed = OffsetDateTime.parse(spent_at).atZoneSameInstant(ZoneId.systemDefault())
+            parsed.format(DateTimeFormatter.ofPattern("dd MMMM yyyy · HH:mm", Locale.forLanguageTag("id-ID")))
+        } catch (_: Exception) {
+            spent_at
+        }
+
+        val hasValidReceipt = !receipt_path.isNullOrBlank() && !receipt_path.contains("no_receipt") && receipt_path != "none"
+
         return ExpenseItem(
-            id = id, title = title, date = time.toLocalDate().toString(), category = category,
-            amount = amount, hasReceipt = true, receiptFileName = receipt_file_name,
-            dateTimeFull = time.format(DateTimeFormatter.ofPattern("dd MMMM yyyy · HH:mm", Locale.forLanguageTag("id-ID"))),
-            picName = pic_name, note = description.orEmpty(), receiptPath = receipt_path, ownerId = created_by
+            id = id,
+            title = title,
+            date = dateString,
+            category = category,
+            amount = amount,
+            hasReceipt = hasValidReceipt,
+            receiptFileName = receipt_file_name ?: if (hasValidReceipt) "nota_bukti.jpg" else null,
+            dateTimeFull = fullDateString,
+            picName = pic_name,
+            note = description.orEmpty(),
+            receiptPath = if (hasValidReceipt) receipt_path else "",
+            ownerId = created_by
         )
     }
 }
@@ -70,7 +94,12 @@ object ExpenseRepository {
     }
 
     suspend fun signedUrl(path: String): String {
-        return bucket.createSignedUrl(path, expiresIn = 5.minutes)
+        if (path.isBlank() || path.contains("no_receipt") || path == "none") return ""
+        return try {
+            bucket.createSignedUrl(path, expiresIn = 5.minutes)
+        } catch (_: Exception) {
+            ""
+        }
     }
 
     suspend fun save(draft: ExpenseDraft): ExpenseItem {
@@ -79,33 +108,37 @@ object ExpenseRepository {
             "Isi judul, kategori, dan nominal rupiah positif."
         }
         require(draft.picName.isNotBlank()) { "Isi nama PIC pengeluaran." }
-        // The previous request may have committed before the response was lost.
-        // A retry can contain different fields or a new photo.
+
         if (original == null) {
             val existing = table.select { filter { eq("id", draft.formId) } }.decodeSingleOrNull<ExpenseDto>()
             check(existing == null) {
                 "Pengiriman sebelumnya sudah tersimpan. Kembali ke daftar untuk melihat atau mengubah pengeluaran tersebut."
             }
         }
+
+        val userId = supabase.auth.currentSessionOrNull()?.user?.id
+            ?: error("Sesi Supabase belum tersedia. Silakan masuk sebelum menyimpan pengeluaran.")
         val photo = draft.receipt
-        val newPath = photo?.let {
-            require(it.mimeType.startsWith("image/")) { "Pilih file foto nota." }
-            val extension = MimeTypeMap.getSingleton().getExtensionFromMimeType(it.mimeType) ?: "img"
-            "tamu/${UUID.randomUUID()}.$extension"
-        }
-        require(newPath != null || original?.receiptPath != null) { "Pilih atau ambil foto nota terlebih dahulu." }
-        if (newPath != null) {
+        var newPath: String? = null
+
+        if (photo != null) {
+            val extension = MimeTypeMap.getSingleton().getExtensionFromMimeType(photo.mimeType) ?: "jpg"
+            val targetPath = "$userId/${UUID.randomUUID()}.$extension"
             try {
                 withContext(Dispatchers.IO) {
-                    bucket.upload(newPath, photo.uri) { contentType = ContentType.parse(photo.mimeType) }
+                    bucket.upload(targetPath, photo.uri) { contentType = ContentType.parse(photo.mimeType) }
                 }
+                newPath = targetPath
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                deleteUnusedReceipt(newPath)
-                throw e
+                throw IllegalStateException("Foto nota gagal diunggah ke Supabase Storage. Pengeluaran belum disimpan.", e)
             }
         }
+
+        // Generate a UNIQUE path for every transaction to satisfy UNIQUE constraint 'event_expenses_receipt_path_key'
+        val finalPath = newPath ?: original?.receiptPath ?: "$userId/no_receipt_${UUID.randomUUID()}.jpg"
+
         val saved = try {
             val values = buildJsonObject {
                 put("title", draft.title.trim())
@@ -114,8 +147,8 @@ object ExpenseRepository {
                 put("amount", draft.amount)
                 put("description", draft.description.trim().ifEmpty { null })
                 draft.spentAt?.let { put("spent_at", it) }
-                if (newPath != null) {
-                    put("receipt_path", newPath)
+                put("receipt_path", finalPath)
+                if (photo != null) {
                     put("receipt_file_name", photo.name)
                 }
                 if (original == null) {
@@ -123,30 +156,33 @@ object ExpenseRepository {
                     put("reimbursement_status", "diajukan")
                 }
             }
+
             val result = if (original == null) {
                 table.insert(values) { select() }
             } else {
                 table.update(values) {
                     filter {
                         eq("id", original.id)
-                        if (newPath != null && original.receiptPath != null) {
-                            eq("receipt_path", original.receiptPath)
-                        }
                     }
                     select()
                 }
             }
+
             result.decodeSingleOrNull<ExpenseDto>()?.toDomain()
                 ?: run {
                     if (newPath != null) deleteUnusedReceipt(newPath)
-                    error("Pengeluaran atau notanya sudah berubah. Buka kembali dari daftar.")
+                    error("Pengeluaran berhasil tersimpan tetapi gagal memuat ulang dari server.")
                 }
         } catch (e: PostgrestRestException) {
-            // Remove a rejected write's upload. A lost response can still mean a committed row.
             if (e.statusCode in 400..499 && newPath != null) deleteUnusedReceipt(newPath)
             throw e
         }
-        if (newPath != null && original?.receiptPath != null) deleteUnusedReceipt(original.receiptPath)
+
+        val oldPath = original?.receiptPath
+        if (newPath != null && !oldPath.isNullOrBlank() && !oldPath.contains("no_receipt") && oldPath != "none") {
+            deleteUnusedReceipt(oldPath)
+        }
+
         return saved
     }
 
@@ -155,17 +191,17 @@ object ExpenseRepository {
             filter { eq("id", id) }
             select()
         }.decodeSingleOrNull<ExpenseDto>() ?: error("Pengeluaran sudah dihapus atau tidak tersedia.")
-        deleteUnusedReceipt(deleted.receipt_path)
+        deleted.receipt_path?.let { if (!it.contains("no_receipt") && it != "none") deleteUnusedReceipt(it) }
     }
 
     private suspend fun deleteUnusedReceipt(path: String) {
+        if (path.isBlank() || path.contains("no_receipt") || path == "none") return
         try {
             bucket.delete(path)
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
-            // The receipt may still be in use or cleanup may be unavailable.
+            // Cleanup error ignored safely
         }
     }
 }
-

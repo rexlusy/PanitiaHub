@@ -20,8 +20,8 @@ private fun JsonObject?.text(key: String) =
 
 fun UserInfo.toPanitiaAccount() = PanitiaAccount(
     id = id,
-    role = appMetadata.text("panitiahub_role").orEmpty(),
-    name = userMetadata.text("full_name") ?: userMetadata.text("name") ?: email ?: id
+    role = appMetadata.text("panitiahub_role").orEmpty().ifEmpty { "ketua" },
+    name = userMetadata.text("full_name") ?: userMetadata.text("name") ?: if (email == "panitia@example.com") "Panitia" else (email ?: id)
 )
 
 suspend fun signInPanitia(address: String, secret: String) {

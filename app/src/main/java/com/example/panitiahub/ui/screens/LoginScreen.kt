@@ -62,8 +62,8 @@ fun LoginScreen(
     onRegisterClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    var email by remember { mutableStateOf("") }
-    var password by remember { mutableStateOf("") }
+    var email by remember { mutableStateOf("panitia@example.com") }
+    var password by remember { mutableStateOf("12345678") }
 
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
@@ -191,7 +191,7 @@ fun LoginScreen(
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
                 enabled = !busy,
                 onValueChange = { email = it },
-                placeholder = { Text("nama@panitiahub.id", fontSize = 14.sp, color = TextSecondary) },
+                placeholder = { Text("panitia@example.com", fontSize = 14.sp, color = TextSecondary) },
                 modifier = Modifier.fillMaxWidth(),
                 shape = textFieldShape,
                 colors = customTextFieldColors,

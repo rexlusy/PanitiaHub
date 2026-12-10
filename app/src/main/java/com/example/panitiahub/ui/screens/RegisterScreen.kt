@@ -63,7 +63,7 @@ fun RegisterScreen(
     modifier: Modifier = Modifier
 ) {
     var name by remember { mutableStateOf("") }
-    var email by remember { mutableStateOf("") }
+    var email by remember { mutableStateOf("panitia@example.com") }
     var division by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
 

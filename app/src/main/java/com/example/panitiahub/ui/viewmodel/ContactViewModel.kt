@@ -44,12 +44,12 @@ class ContactViewModel(
     fun addContact(contact: ContactItem, onSuccess: () -> Unit = {}) {
         viewModelScope.launch {
             _isLoading.value = true
-            val success = repository.insertContact(contact)
-            if (success) {
-                _contacts.value = listOf(contact) + _contacts.value
+            try {
+                repository.insertContact(contact)
+                _contacts.value = repository.getContacts()
                 onSuccess()
-            } else {
-                _errorMessage.value = "Gagal menambahkan kontak"
+            } catch (e: Exception) {
+                _errorMessage.value = e.localizedMessage ?: "Gagal menambahkan kontak"
             }
             _isLoading.value = false
         }
@@ -58,12 +58,12 @@ class ContactViewModel(
     fun updateContact(contact: ContactItem, onSuccess: () -> Unit = {}) {
         viewModelScope.launch {
             _isLoading.value = true
-            val success = repository.updateContact(contact)
-            if (success) {
-                _contacts.value = _contacts.value.map { if (it.id == contact.id) contact else it }
+            try {
+                repository.updateContact(contact)
+                _contacts.value = repository.getContacts()
                 onSuccess()
-            } else {
-                _errorMessage.value = "Gagal memperbarui kontak"
+            } catch (e: Exception) {
+                _errorMessage.value = e.localizedMessage ?: "Gagal memperbarui kontak"
             }
             _isLoading.value = false
         }
@@ -72,12 +72,12 @@ class ContactViewModel(
     fun deleteContact(id: String, onSuccess: () -> Unit = {}) {
         viewModelScope.launch {
             _isLoading.value = true
-            val success = repository.deleteContact(id)
-            if (success) {
-                _contacts.value = _contacts.value.filter { it.id != id }
+            try {
+                repository.deleteContact(id)
+                _contacts.value = repository.getContacts()
                 onSuccess()
-            } else {
-                _errorMessage.value = "Gagal menghapus kontak"
+            } catch (e: Exception) {
+                _errorMessage.value = e.localizedMessage ?: "Gagal menghapus kontak"
             }
             _isLoading.value = false
         }

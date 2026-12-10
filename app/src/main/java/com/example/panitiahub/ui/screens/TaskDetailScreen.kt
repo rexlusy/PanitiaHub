@@ -60,6 +60,8 @@ fun TaskDetailScreen(
     onBackClick: () -> Unit,
     onToggleCompleted: () -> Unit,
     onDeleteClick: () -> Unit,
+    isSaving: Boolean = false,
+    errorMessage: String? = null,
     modifier: Modifier = Modifier
 ) {
     Scaffold(
@@ -98,6 +100,7 @@ fun TaskDetailScreen(
             ) {
                 Button(
                     onClick = onToggleCompleted,
+                    enabled = !isSaving,
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(52.dp),
@@ -128,6 +131,10 @@ fun TaskDetailScreen(
                 .padding(horizontal = 20.dp)
                 .verticalScroll(rememberScrollState())
         ) {
+            errorMessage?.let {
+                Text(text = it, color = TextDestructive, fontSize = 12.sp)
+                Spacer(modifier = Modifier.height(12.dp))
+            }
             Spacer(modifier = Modifier.height(12.dp))
 
             // Card Header
