@@ -197,10 +197,11 @@ fun OnboardingScreen(
                     Text(
                         text = if (currentPage == pages.size - 1) "Mulai Koordinasi Acara" else "Lanjut",
                         fontSize = 15.sp,
-                        fontWeight = FontWeight.Bold
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White
                     )
                     Spacer(modifier = Modifier.width(8.dp))
-                    Icon(imageVector = Icons.AutoMirrored.Outlined.ArrowForward, contentDescription = "Next")
+                    Icon(imageVector = Icons.AutoMirrored.Outlined.ArrowForward, contentDescription = "Next", tint = Color.White)
                 }
 
                 Spacer(modifier = Modifier.height(12.dp))

@@ -146,7 +146,8 @@ fun LoginScreen(
                     Text(
                         text = if (busy) "Sedang masuk…" else "Masuk ke PanitiaHub",
                         fontSize = 15.sp,
-                        fontWeight = FontWeight.Bold
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White
                     )
                 }
             }

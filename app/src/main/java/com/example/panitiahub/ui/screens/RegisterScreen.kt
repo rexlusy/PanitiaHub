@@ -148,7 +148,8 @@ fun RegisterScreen(
                     Text(
                         text = if (busy) "Mendaftarkan…" else "Daftar Akun Panitia",
                         fontSize = 15.sp,
-                        fontWeight = FontWeight.Bold
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White
                     )
                 }
             }

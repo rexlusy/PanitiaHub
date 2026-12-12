@@ -154,7 +154,8 @@ fun NoticeFormScreen(
                     Text(
                         text = if (isSaving) "Menyimpan…" else if (initialItem == null) "Terbitkan" else "Simpan Perubahan",
                         fontSize = 15.sp,
-                        fontWeight = FontWeight.Bold
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White
                     )
                 }
             }

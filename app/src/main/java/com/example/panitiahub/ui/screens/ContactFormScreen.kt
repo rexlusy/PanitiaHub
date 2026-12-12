@@ -171,7 +171,8 @@ fun ContactFormScreen(
                     Text(
                         text = if (contactToEdit != null) "Simpan Perubahan" else "Simpan Kontak",
                         fontSize = 15.sp,
-                        fontWeight = FontWeight.Bold
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White
                     )
                 }
             }

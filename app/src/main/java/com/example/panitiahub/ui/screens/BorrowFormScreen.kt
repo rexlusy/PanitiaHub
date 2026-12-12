@@ -253,7 +253,8 @@ private fun BorrowFormScreen(
                     Text(
                         text = if (isSaving) "Menyimpan…" else if (original != null) "Simpan Perubahan" else "Simpan & Konfirmasi Peminjaman",
                         fontSize = 15.sp,
-                        fontWeight = FontWeight.Bold
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White
                     )
                 }
             }

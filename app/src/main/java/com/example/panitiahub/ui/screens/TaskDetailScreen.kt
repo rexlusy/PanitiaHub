@@ -118,7 +118,8 @@ fun TaskDetailScreen(
                     Text(
                         text = if (task.isCompleted) "Tandai Belum Selesai" else "Tandai Tugas Selesai",
                         fontSize = 15.sp,
-                        fontWeight = FontWeight.Bold
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White
                     )
                 }
             }

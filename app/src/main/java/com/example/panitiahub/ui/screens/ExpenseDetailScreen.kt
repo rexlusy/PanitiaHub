@@ -153,7 +153,8 @@ fun ExpenseDetailScreen(
                     Text(
                         text = "Ubah Data",
                         fontSize = 15.sp,
-                        fontWeight = FontWeight.Bold
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White
                     )
                 }
             }

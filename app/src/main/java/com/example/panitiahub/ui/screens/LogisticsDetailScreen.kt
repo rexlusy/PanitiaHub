@@ -176,7 +176,8 @@ private fun LogisticsDetailScreen(
                     Text(
                         text = if (item.isReturned) "Barang Sudah Dikembalikan" else "Konfirmasi Pengembalian Barang",
                         fontSize = 15.sp,
-                        fontWeight = FontWeight.Bold
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White
                     )
                 }
             }
